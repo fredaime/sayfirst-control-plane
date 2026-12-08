@@ -370,3 +370,56 @@ def test_a_tail_longer_than_any_entry_is_a_break_and_recording_goes_on(daemon) -
     assert (verdict["condition"], verdict["sequence"]) == ("broken_at", position), verdict
     running.restart()  # raises unless the daemon announces its socket
     assert _verdict(running)["condition"] == "broken_at"
+
+
+def test_a_sequence_no_reader_can_hold_is_a_break_hot_and_across_a_restart(daemon) -> None:  # type: ignore[no-untyped-def]
+    """A readable line must not move where the chain stands to a number nothing can hold."""
+    running = daemon(ALLOW)
+    references = {_decide(running), _decide(running)}
+    _until(lambda: references <= _recorded(running), lambda: _chain(running).read_bytes())
+    held = _sequence_of(_chain(running).read_bytes().splitlines()[2])
+    damaged = _rewrite_line(
+        _chain(running),
+        2,
+        lambda line: line.replace(b'"sequence":%d' % held, b'"sequence":' + b"9" * 4300),
+    )
+
+    later = {_decide(running), _decide(running)}
+
+    _until(lambda: later <= _recorded(running), lambda: _chain(running).read_bytes()[-2000:])
+    assert _status(running)["evidence_emission"]["delivering"] is True
+    verdict = _verdict(running)
+    assert (verdict["condition"], verdict["sequence"]) == ("broken_at", damaged), verdict
+    running.restart()  # raises unless the daemon announces its socket
+    after = _decide(running)
+    _until(lambda: after in _recorded(running), lambda: _chain(running).read_bytes()[-2000:])
+    assert _verdict(running)["sequence"] == damaged
+    running.stop()
+    assert running.process.stderr is not None
+    assert "Traceback" not in running.process.stderr.read()
+
+
+def test_a_byte_turned_newline_hides_none_of_the_entries_after_it(daemon) -> None:  # type: ignore[no-untyped-def]
+    running = daemon(ALLOW)
+    references = [_decide(running) for _ in range(6)]
+    _until(lambda: set(references) <= _recorded(running), lambda: _chain(running).read_bytes())
+    raw = bytearray(_chain(running).read_bytes())
+    lines = bytes(raw).split(b"\n")
+    damaged = _sequence_of(lines[2])
+    raw[len(lines[0]) + 1 + len(lines[1]) + 1 + 40] = 0x0A
+    _chain(running).write_bytes(bytes(raw))
+    later = _decide(running)
+    _until(lambda: later in _recorded(running), lambda: _chain(running).read_bytes()[-2000:])
+
+    status, page = _ask(
+        running, "GET", "/scopes/local/evidence?contract_generation=1&from_sequence=1"
+    )
+    assert status == 200, page
+    assert (page["verification"]["condition"], page["verification"]["sequence"]) == (
+        "broken_at",
+        damaged,
+    )
+    served = {
+        entry["body"]["decision_id"] for entry in page["entries"] if entry["kind"] == "effect"
+    }
+    assert (set(references) | {later}) & _recorded(running) <= served

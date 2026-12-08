@@ -311,3 +311,26 @@ def test_an_authority_that_cannot_be_read_is_not_run_never_disagrees(tmp_path: P
         "policy_versions_damaged",
     ):
         assert document[member] is None, member
+
+
+def test_a_stored_value_the_comparison_cannot_read_is_not_run_never_a_refused_start(
+    tmp_path: Path,
+) -> None:
+    """S8: a historical discrepancy refuses no start; what cannot be compared says so."""
+    chain, decisions, _, writer = _life(tmp_path, "epoch-1")
+    position = decisions.append(_decision("decision-1"))
+    _effect(chain, _decision("decision-1"), position, "epoch-1")
+
+    class Unreadable:
+        def read(self, version: str) -> object:
+            raise ValueError("a stored value nobody can read")
+
+    writer._archive = Unreadable()  # type: ignore[assignment]
+
+    report = writer.reconcile_at_start("local")
+
+    assert report.state == "not_run"
+    assert report.effects_without_decision is None
+    assert writer.unreadable["local"] == (
+        "scope 'local': the reconciliation met a stored value it cannot read (ValueError)"
+    )

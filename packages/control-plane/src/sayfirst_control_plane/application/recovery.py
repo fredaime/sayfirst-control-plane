@@ -51,6 +51,10 @@ GAP_ID_BOUND: Final = 8192
 """At most this many decisions per marker; a larger loss is several markers."""
 
 POSSIBLY_LOST_KINDS: Final = ("effect", "grade", "composition", "gap")
+#: What a value read out of a stored file can raise on its way through a
+#: comparison. `OSError` is not among them: a store this account cannot use is
+#: a start refused by name (`bootstrap._recover_and_open`).
+_STORED_VALUE_ERRORS: Final = (ValueError, KeyError, TypeError, ArithmeticError, RecursionError)
 RECOVERY_PRINCIPAL: Final = Principal("service", "daemon")
 _SHARED_FACTS: Final = (
     "capability",
@@ -140,10 +144,10 @@ class RecoveryWriter:
         self._archive = archive
         self._opened: set[str] = set()
         self.reports: dict[str, ReconciliationReport] = {}
-        #: The scopes whose chain holds a line no entry can be read from, and
-        #: where, as the last reconciliation of each found it: the start names
-        #: each one (article 2) and reports its reconciliation `not_run`.
-        self.unreadable: dict[str, UnreadableEntry] = {}
+        #: The scopes whose chain the last reconciliation could not read whole,
+        #: and what it found: the start names each one (article 2) and
+        #: reports its reconciliation `not_run`.
+        self.unreadable: dict[str, str] = {}
 
     @property
     def opened_scopes(self) -> frozenset[str]:
@@ -254,7 +258,7 @@ class RecoveryWriter:
             entries = list(self._read_all(scope))
             whole = True
         except UnreadableEntry as damage:
-            self.unreadable[scope] = damage
+            self.unreadable[scope] = str(damage)
             entries = [core_owned_entry(item) for item in damage.readable]
             whole = False
         try:
@@ -264,6 +268,16 @@ class RecoveryWriter:
                 entries = self._reconcile_epoch(scope, record, entries)
             report = self._compare(scope, entries) if whole else ReconciliationReport.not_run(scope)
         except DecisionStoreUnavailable:
+            report = ReconciliationReport.not_run(scope)
+        except _STORED_VALUE_ERRORS as error:
+            # The store declares every chain line it cannot read, so no stored
+            # value should get here. One that does ends this comparison as an
+            # absence said so, named by its kind only — its text is the file's
+            # — and never as a start refused over a line of a chain (S8).
+            self.unreadable[scope] = (
+                f"scope {scope!r}: the reconciliation met a stored value it cannot read "
+                f"({type(error).__name__})"
+            )
             report = ReconciliationReport.not_run(scope)
         self.reports[scope] = report
         return report
