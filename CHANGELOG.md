@@ -8,6 +8,12 @@ that this file does not announce under its own release fails the packaging test.
 
 ## Unreleased
 
+- A grant is ended when the daemon can no longer load its policy — the file
+  deleted, unreadable, not TOML, or refused by the loader — within the reload
+  interval, on the connection that holds it and under the published reason
+  `policy_version_changed`, rather than being honoured until its lifetime ran
+  out. Decisions asked meanwhile are still answered `policy_unavailable`. The
+  starter policy of the quickstart and the control plane's README say so.
 - The project has a landing page, `docs/site/index.html`, which
   `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with
   no script, nothing loaded from another site and no cookie, light or dark from

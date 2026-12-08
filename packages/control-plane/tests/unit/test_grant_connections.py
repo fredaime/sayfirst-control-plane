@@ -135,3 +135,26 @@ def test_a_grant_opened_after_shutdown_is_ended_as_daemon_stopping_on_its_channe
     assert received[0].reason is GrantEndReason.DAEMON_STOPPING
     assert received[0].grant_id == late.grant.grant_id
     assert events.of_kind("grant.ended")[0].details["reason"] == "daemon_stopping"
+
+
+def test_a_policy_that_no_longer_loads_ends_every_grant_and_records_why() -> None:
+    """Article 10: no version is current, so no grant is honoured, on any connection.
+
+    The signal carries the published reason that says the version the grant was
+    issued under is no longer current; the daemon's own record says why.
+    """
+    events = MemoryEvents()
+    connections = GrantConnections(events=events, clock=lambda: NOW)
+    opened = [connections.open(_grant(index), principal_uid=1001) for index in (1, 2)]
+    last = "sha256:" + "a" * 64
+    connections.policy_unavailable(last)
+    for connection in opened:
+        assert connection is not None
+        assert connection.live is False
+        (signal,) = connection.drain()
+        assert signal.kind is SignalKind.GRANT_ENDED
+        assert signal.reason is GrantEndReason.POLICY_VERSION_CHANGED
+        assert signal.policy_version == last
+    assert connections.connection_count == 0
+    ended = events.of_kind("grant.ended")
+    assert [event.details["reason"] for event in ended] == ["policy_unavailable"] * 2

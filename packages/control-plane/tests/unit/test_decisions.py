@@ -16,7 +16,7 @@ from sayfirst_control_plane.application.decisions import (
     GrantSettings,
 )
 from sayfirst_control_plane.application.events import MemoryEvents
-from sayfirst_control_plane.application.grants import GrantConnections, GrantEndReason
+from sayfirst_control_plane.application.grants import GrantConnections, GrantEndReason, SignalKind
 from sayfirst_control_plane.application.policy import PolicyService
 from sayfirst_control_plane.domain.policy import DecisionQuestion, Principal
 from sayfirst_control_plane.ports.policy_store import (
@@ -337,8 +337,13 @@ def test_an_unreadable_authority_is_a_problem_not_a_denial_at_decision_time(
     assert decisions.get("local", "id-0") is None
 
 
-def test_a_reload_failure_does_not_end_an_issued_grant(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """Article 1: the last known version remains current on load failure."""
+def test_a_reload_failure_ends_an_issued_grant(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Articles 1 and 10: a policy that does not load leaves no version current.
+
+    The ask is a could-not-ask, and the grant issued under the last version
+    that loaded is no longer honoured: it is ended on its own connection, under
+    the published reason that its version is no longer current.
+    """
     service, authority, _, _, _ = _service(tmp_path, "allow")
     first = service.ask(_question(), grant_connection=True)
     assert isinstance(first, DecisionAnswer)
@@ -346,8 +351,13 @@ def test_a_reload_failure_does_not_end_an_issued_grant(tmp_path) -> None:  # typ
     authority.path.write_bytes(b"broken = [toml")
     refused = service.ask(_question())
     assert isinstance(refused, DecisionProblem)
-    assert first.connection.live
-    assert first.connection.drain() == ()
+    assert refused.problem.code is ProblemCode.POLICY_UNAVAILABLE
+    assert not first.connection.live
+    (signal,) = first.connection.drain()
+    assert signal.kind is SignalKind.GRANT_ENDED
+    assert signal.reason is GrantEndReason.POLICY_VERSION_CHANGED
+    assert signal.policy_version == first.grant.policy_version
+    assert service.grants.connection_count == 0
 
 
 def test_the_grant_connection_bound_answers_without_a_grant_never_refuses(tmp_path) -> None:  # type: ignore[no-untyped-def]

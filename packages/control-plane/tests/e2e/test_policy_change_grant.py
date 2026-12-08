@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import jsonschema
+import pytest
 from composed_daemon import policy_document
 from sayfirst_contract.artifacts import domain_schema
 from sayfirst_contract.binding.http_unix_socket.routes import STREAM_MEDIA_TYPE
@@ -624,3 +625,145 @@ def test_a_policy_change_reaches_a_held_connection_that_asks_nothing_more(
     assert status == 200, answered
     assert answered["outcome"] == "deny"
     assert answered["policy_version"] != granted_under
+
+
+#: How long a held grant may outlive a policy the daemon can no longer read.
+#: The daemon notices on its own watch of the held connection: the reload age
+#: (`PolicyService.reload_seconds`, 2 s as the daemon composes it) plus one wake
+#: of that watch (`GRANT_WATCH_SECONDS`, 0.2 s). Twice the age and a second
+#: more is the margin of a loaded test host, and it is two orders of magnitude
+#: below the 300 s a grant lives by default, which is what this bound is about.
+_UNAVAILABLE_BOUND_SECONDS = 2 * 2 + 1.0
+
+
+def _hold_a_grant(session) -> tuple[socket.socket, bytes, dict[str, object]]:  # type: ignore[no-untyped-def]
+    """Ask over the event stream, read the `allow` and its grant, and keep the connection."""
+    boundary = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    boundary.settimeout(10)
+    boundary.connect(session.daemon.settings.socket_path)
+    body = json.dumps({"contract_generation": 1, "capability": "example.effect", "scope": "local"})
+    boundary.sendall(
+        (
+            "POST /decisions HTTP/1.1\r\nHost: sayfirst\r\nAccept: text/event-stream\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n{body}"
+        ).encode()
+    )
+    frames = b""
+    while b"event: decision" not in frames or not frames.endswith(b"\n\n"):
+        chunk = boundary.recv(65536)
+        assert chunk, frames
+        frames += chunk
+    decision = json.loads(frames.split(b"event: decision\ndata: ", 1)[1].split(b"\n\n", 1)[0])
+    assert decision["outcome"] == "allow"
+    assert decision["grant"] is not None
+    grants = session.services.decisions.grants
+    deadline = time.monotonic() + 5.0
+    while grants.connection_count != 1 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert grants.connection_count == 1
+    return boundary, frames, decision
+
+
+def _ended_within(boundary: socket.socket, frames: bytes, bound: float) -> tuple[dict, float]:
+    """The `grant_ended` signal read off the held stream, and how long it took."""
+    started = time.monotonic()
+    boundary.settimeout(0.1)
+    while b"event: grant_ended" not in frames:
+        elapsed = time.monotonic() - started
+        assert elapsed < bound, (
+            f"the grant was still honoured {elapsed:.1f} s after the policy became unavailable"
+        )
+        try:
+            chunk = boundary.recv(65536)
+        except TimeoutError:
+            continue
+        assert chunk, f"the stream closed without a grant_ended signal: {frames!r}"
+        frames += chunk
+    signal = json.loads(frames.split(b"event: grant_ended\ndata: ", 1)[1].split(b"\n\n")[0])
+    return signal, time.monotonic() - started
+
+
+def _assert_unavailable_ends_the_grant(session, decision, signal) -> None:  # type: ignore[no-untyped-def]
+    jsonschema.validate(signal, domain_schema("grant-signal"))
+    assert signal["kind"] == "grant_ended"
+    assert signal["grant_id"] == decision["grant"]["grant_id"]
+    # The published reasons are three, and the version the grant was issued
+    # under is no longer current: there is no current version at all.
+    assert signal["reason"] == "policy_version_changed"
+    assert session.services.decisions.grants.connection_count == 0
+    # The boundary's next operation misses, and the miss is a could-not-ask.
+    status, answered = session.ask()
+    assert status == 503, answered
+    assert answered["code"] == ProblemCode.POLICY_UNAVAILABLE.value
+    assert answered["retryable"] is True
+
+
+def test_a_policy_deleted_then_unreadable_under_a_live_grant_ends_it_within_the_reload_age(
+    composed,  # type: ignore[no-untyped-def]
+) -> None:
+    """Article 10 over a real daemon: a hit is honoured only while a version is current.
+
+    A policy the daemon cannot read has no current version, and the starter
+    policy promises that nothing runs on the strength of an older one. The
+    grant issued under the last version that read is therefore ended on the
+    connection that holds it, within the reload age, and not left to its
+    lifetime. Nothing in this case asks the daemon anything between the
+    breakage and the signal: the daemon's own watch of the held connection is
+    what notices.
+    """
+    session = composed(rules=[("allow", "example.effect")])
+    original = session.policy_path.read_bytes()
+
+    boundary, frames, decision = _hold_a_grant(session)
+    try:
+        session.policy_path.unlink()
+        signal, elapsed = _ended_within(boundary, frames, _UNAVAILABLE_BOUND_SECONDS)
+    finally:
+        boundary.close()
+    _assert_unavailable_ends_the_grant(session, decision, signal)
+    assert elapsed < _UNAVAILABLE_BOUND_SECONDS
+
+    # The file comes back as it was: a new ask is granted again, under the
+    # same version, and the next breakage is a file the daemon may not read.
+    session.policy_path.write_bytes(original)
+    os.chmod(session.policy_path, 0o600)
+    boundary, frames, decision = _hold_a_grant(session)
+    try:
+        os.chmod(session.policy_path, 0o000)
+        signal, elapsed = _ended_within(boundary, frames, _UNAVAILABLE_BOUND_SECONDS)
+        _assert_unavailable_ends_the_grant(session, decision, signal)
+        assert elapsed < _UNAVAILABLE_BOUND_SECONDS
+    finally:
+        os.chmod(session.policy_path, 0o600)
+        boundary.close()
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        pytest.param(b"format = 1\n[[rule]\n", id="invalid_toml"),
+        pytest.param(
+            (
+                b'format = 1\n[revision]\nreason = "refused"\n[[rule]]\n'
+                b'id = "r"\ncapability = "example.effect"\nscope = "local"\n'
+                b'principals = ["user:alice"]\noutcome = "allow"\nreason = "x"\n'
+                b"review_deadline_seconds = 600\n"
+            ),
+            id="refused_by_the_loader",
+        ),
+    ],
+)
+def test_a_policy_the_loader_refuses_under_a_live_grant_ends_it(
+    composed,  # type: ignore[no-untyped-def]
+    broken: bytes,
+) -> None:
+    """The same ending for a file that reads but is no policy: no version is current."""
+    session = composed(rules=[("allow", "example.effect")])
+    boundary, frames, decision = _hold_a_grant(session)
+    try:
+        session.policy_path.write_bytes(broken)
+        signal, elapsed = _ended_within(boundary, frames, _UNAVAILABLE_BOUND_SECONDS)
+    finally:
+        boundary.close()
+    _assert_unavailable_ends_the_grant(session, decision, signal)
+    assert elapsed < _UNAVAILABLE_BOUND_SECONDS

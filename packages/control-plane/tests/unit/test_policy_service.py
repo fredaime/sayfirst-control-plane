@@ -119,7 +119,7 @@ def test_a_version_change_is_noticed_within_the_reload_interval(tmp_path) -> Non
     assert service.current_version != original
 
 
-def test_a_reload_failure_does_not_end_live_grants(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_a_reload_failure_invents_no_version_change(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """Article 1: a failed observation does not invent a version change."""
     path = tmp_path / "policy.toml"
     path.write_bytes(_policy("allow"))
@@ -136,6 +136,33 @@ def test_a_reload_failure_does_not_end_live_grants(tmp_path) -> None:  # type: i
     assert service.current_version == current
     assert signalled == []
     assert len(events.of_kind("policy.reload_failed")) == 1
+
+
+def test_every_failed_load_tells_who_listens_the_version_no_longer_current(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Article 10: no version is current while the authority does not load.
+
+    Told on every failure, on both paths that load — the reload age and the
+    load a decision takes — and not once: a grant that registers after one
+    failure is ended by the next. Recorded once per distinct failure, as before.
+    """
+    path = tmp_path / "policy.toml"
+    path.write_bytes(_policy("allow"))
+    clock = Clock()
+    service, events = _service(path, clock)
+    service.start(ProtectionExpectation.per_user(os.getuid()))
+    told: list[str] = []
+    service.on_unavailable(told.append)
+    service.on_unavailable(told.append)
+    current = service.current_version
+    path.unlink()
+    service.load_for_decision()
+    clock.now += timedelta(seconds=2)
+    assert service.reload_if_due()
+    assert told == [current, current]
+    assert len(events.of_kind("policy.reload_failed")) == 1
+    path.write_bytes(_policy("allow"))
+    service.load_for_decision()
+    assert told == [current, current]
 
 
 def test_a_failure_after_recovery_is_recorded_as_a_new_failure(tmp_path) -> None:  # type: ignore[no-untyped-def]

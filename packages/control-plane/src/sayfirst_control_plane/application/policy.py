@@ -75,6 +75,7 @@ class PolicyService:
         self._last_checked: datetime | None = None
         self._seen_failures: set[tuple[str, str]] = set()
         self._listeners: list[Callable[[str], None]] = []
+        self._unavailable_listeners: list[Callable[[str], None]] = []
 
     def _now(self) -> datetime:
         """One instant from the composed clock, as a value this service owns.
@@ -115,6 +116,18 @@ class PolicyService:
         """Register a listener once; composing the same collaborator twice signals once."""
         if listener not in self._listeners:
             self._listeners.append(listener)
+
+    def on_unavailable(self, listener: Callable[[str], None]) -> None:
+        """Register a listener told, on every failed load, the version that is no longer current.
+
+        A load that fails leaves no version current: the last one that read is
+        kept to be named, never to be served from. A listener is told on every
+        failure and not on the first one only, because a grant issued from a
+        load that succeeded can register after a failure was signalled; the
+        next failure ends it too.
+        """
+        if listener not in self._unavailable_listeners:
+            self._unavailable_listeners.append(listener)
 
     def start(self, expectation: ProtectionExpectation) -> None:
         try:
@@ -158,7 +171,7 @@ class PolicyService:
         self._last_checked = self._now()
         loaded = self._answer()
         if isinstance(loaded, PolicyUnavailable):
-            self._record_failure(loaded)
+            self._unavailable(loaded)
             return loaded
         self._seen_failures.clear()
         if loaded.policy_version != self._current.policy_version:
@@ -174,7 +187,7 @@ class PolicyService:
         self._last_checked = now
         loaded = self._answer()
         if isinstance(loaded, PolicyUnavailable):
-            self._record_failure(loaded)
+            self._unavailable(loaded)
             return True
         self._seen_failures.clear()
         if loaded.policy_version != self._current.policy_version:
@@ -292,6 +305,21 @@ class PolicyService:
                     },
                     at=self._now(),
                 )
+
+    def _unavailable(self, unavailable: PolicyUnavailable) -> None:
+        """A failed load: recorded once per distinct failure, signalled every time.
+
+        No question is answered while the authority does not read (the ask is
+        `policy_unavailable`, a could-not-ask), and a grant is a decision
+        cached at the boundary: a hit is honoured only while the version it
+        was issued under is current (article 10), and no version is current
+        now. So the listeners — the grant registry, as `DecisionService`
+        composes it — are told the version that stopped being current.
+        """
+        assert self._current is not None
+        self._record_failure(unavailable)
+        for listener in tuple(self._unavailable_listeners):
+            listener(self._current.policy_version)
 
     def _record_failure(self, unavailable: PolicyUnavailable) -> None:
         identity = (unavailable.reason, unavailable.message)

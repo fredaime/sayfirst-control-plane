@@ -324,9 +324,10 @@ served. Which of the two a chain entry carries is a contract decision.
 `PolicyService.reload_if_due` and `GrantConnections.tick` are consulted
 together by `DecisionService.sweep`, on every decision request before it is
 answered and on each wake of the surface's watch over a connection a grant was
-delivered on. A boundary holding a grant therefore learns of a version change
-within the reload interval its deployment configured, and is written the
-heartbeat and the expiry on the connection that holds it. Nothing scans for a
+delivered on. A boundary holding a grant therefore learns of a version change,
+or of a policy that no longer loads, within the reload interval (2 seconds as
+the daemon composes it; no setting changes it), and is written the heartbeat
+and the expiry on the connection that holds it. Nothing scans for a
 connection that holds no grant and asks nothing: it learns at its next request.
 
 **The connection records are not on the chain.** A connection opening, a
@@ -520,11 +521,19 @@ hits, and `DecisionService.sweep` consults it on every decision request and on
 each wake of the surface's watch over an issuing connection, so a boundary
 holding a grant is signalled within that interval rather than at the time it
 next asks. A connection holding no grant is watched by nothing and learns at
-its next request; no timer scans for one. A load failure is
-a retryable problem and leaves the last successful version—and its live
-grants—unchanged. The memory and optional SQLite views are rebuildable
-projections: either can be cleared and rebuilt entirely from a successful file
-load, and neither is an observation or a decision authority.
+its next request; no timer scans for one. A load failure — the file absent,
+unreadable, not TOML, or refused by the loader — is a retryable problem
+(`policy_unavailable`) for every decision asked while it lasts, and it leaves
+no version current: every live grant is ended on its own connection by the
+same sweep, under the published reason `policy_version_changed` and naming the
+last version that loaded, because the signal publishes no other reason that is
+true and requires a version. So a grant outlives a policy that stopped loading
+by at most the reload interval (2 seconds as the daemon composes it) plus one
+wake of the watch (0.2 seconds), not by its lifetime. The last successful load
+is kept only to be named and compared against; nothing is decided from it. The
+memory and optional SQLite views are rebuildable projections: either can be
+cleared and rebuilt entirely from a successful file load, and neither is an
+observation or a decision authority.
 
 Only `allow` is cached. Its grant carries the decision, policy version,
 lifetime, heartbeat interval, and exact scope/capability/principal/arguments-digest

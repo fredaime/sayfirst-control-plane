@@ -223,6 +223,10 @@ class DecisionService:
         # every connected boundary, not only the one asking (article 10). No
         # caller has to remember it, and registering twice still signals once.
         self.policy.on_version_change(self.grants.policy_version_changed)
+        # And a policy that no longer loads ends them too: no version is
+        # current, so no hit may be honoured (article 10), within the same
+        # reload age a version change is noticed in.
+        self.policy.on_unavailable(self.grants.policy_unavailable)
 
     def sweep(self, now: datetime | None = None) -> None:
         """Consult the policy reload age once, and sweep the grant registry with it.

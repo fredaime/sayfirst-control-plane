@@ -246,6 +246,28 @@ class GrantConnections:
                     self._now(),
                 )
 
+    def policy_unavailable(self, last_policy_version: str) -> None:
+        """End every live grant: the policy can no longer be read, so no version is current.
+
+        Article 10 honours a hit "only while the version is current on a live
+        connection", and a policy that does not load has no current version.
+        The boundary is told on the connection that holds the grant, under the
+        published reason that says exactly that its version is no longer
+        current — the signal publishes three reasons and this is the one that
+        is true — naming the last version that did load, because the signal
+        requires a version and there is no newer one to name. The daemon's own
+        record says why, as `_peer_lost` does for an ending the signal does
+        not publish.
+        """
+        for connection in self._snapshot():
+            self._end(
+                connection,
+                GrantEndReason.POLICY_VERSION_CHANGED,
+                last_policy_version,
+                self._now(),
+                recorded_as="policy_unavailable",
+            )
+
     def tick(self, now: datetime, *, current_policy_version: str) -> None:
         for connection in self._snapshot():
             if now >= connection.grant.expires_at:
@@ -330,6 +352,8 @@ class GrantConnections:
         reason: GrantEndReason,
         policy_version: str,
         at: datetime,
+        *,
+        recorded_as: str | None = None,
     ) -> None:
         with self._lock:
             if self._connections.pop(connection.grant.grant_id, None) is None:
@@ -346,6 +370,6 @@ class GrantConnections:
             )
         self.events.record(
             "grant.ended",
-            {"grant_id": connection.grant.grant_id, "reason": reason.value},
+            {"grant_id": connection.grant.grant_id, "reason": recorded_as or reason.value},
             at=at,
         )
