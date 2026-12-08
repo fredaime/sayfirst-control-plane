@@ -38,6 +38,7 @@ from ..domain.evidence_chain import (
     EvidenceEntry,
     EvidenceRecord,
     Principal,
+    UnreadableEntry,
     core_owned_entry,
 )
 from ..domain.foreign import core_owned, core_owned_instant
@@ -139,6 +140,10 @@ class RecoveryWriter:
         self._archive = archive
         self._opened: set[str] = set()
         self.reports: dict[str, ReconciliationReport] = {}
+        #: The scopes whose chain holds a line no entry can be read from, and
+        #: where, as the last reconciliation of each found it: the start names
+        #: each one (article 2) and reports its reconciliation `not_run`.
+        self.unreadable: dict[str, UnreadableEntry] = {}
 
     @property
     def opened_scopes(self) -> frozenset[str]:
@@ -234,8 +239,23 @@ class RecoveryWriter:
         not be declared stays open in the journal for the next start to
         declare. The status result carries the scope as that `not_run`
         reconciliation, and a read on it answers `decision_store_unavailable`.
+
+        A chain holding a line no entry can be read from is the same case from
+        the other side: a comparison over the entries around it would count
+        what is missing from it as missing from the authority, or say nothing
+        of it, and an epoch closed over it would name a span nobody can read
+        whole. So the reconciliation does not run, the epoch stays open, and
+        the break is kept here for the start to name; the store records past
+        it and every read of the range declares it (article 10).
         """
-        entries = list(self._read_all(scope))
+        self.unreadable.pop(scope, None)
+        try:
+            entries = list(self._read_all(scope))
+        except UnreadableEntry as damage:
+            self.unreadable[scope] = damage
+            report = ReconciliationReport.not_run(scope)
+            self.reports[scope] = report
+            return report
         try:
             for record in self._open_records(scope):
                 if record.epoch_id == self.recording_epoch:

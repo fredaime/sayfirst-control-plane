@@ -15,6 +15,7 @@ from sayfirst_control_plane.domain.evidence_chain import (
     Principal,
     chained,
     chained_after_break,
+    chained_after_unreadable,
     entry_to_document,
     entry_verifies,
     preimage,
@@ -599,3 +600,84 @@ def test_an_effect_may_copy_the_reason_a_granted_approval_decided() -> None:
             None,
         )
         assert entry.body["reason"] == reason
+
+
+def test_a_line_no_entry_can_be_read_from_is_broken_at_its_position() -> None:
+    """Article 10: an unreadable stored entry is a declared break, served beside what is read."""
+    first = chained(effect(), None)
+    stored = b'x"body":{}}'
+    third = chained_after_unreadable(effect(), position=2, stored=stored)
+    fourth = chained(effect(), third)
+
+    assert third.sequence == 3
+    assert third.previous_hash == hashlib.sha256(stored).hexdigest()
+    assert entry_verifies(third)
+    verdict = verify(
+        (first, third, fourth),
+        scope="local",
+        from_sequence=1,
+        to_sequence=4,
+        grades_before={},
+        unreadable_at=2,
+    )
+    assert verdict.condition is ChainCondition.broken_at
+    assert (verdict.sequence, verdict.expected, verdict.found) == (2, None, None)
+    assert verdict.to_sequence == 4
+    assert verdict.up_to is None
+    after = verify((third, fourth), scope="local", from_sequence=3, to_sequence=4, grades_before={})
+    assert after.condition is ChainCondition.intact
+
+
+def test_an_unreadable_first_line_of_the_range_is_broken_at_the_range_start() -> None:
+    later = chained_after_unreadable(effect(), position=1, stored=b"")
+    verdict = verify((later,), scope="local", from_sequence=1, grades_before={}, unreadable_at=1)
+    assert (verdict.condition, verdict.sequence, verdict.covers_an_entry) == (
+        ChainCondition.broken_at,
+        1,
+        True,
+    )
+    alone = verify((), scope="local", from_sequence=1, grades_before={}, unreadable_at=1)
+    assert (alone.condition, alone.sequence, alone.covers_an_entry) == (
+        ChainCondition.broken_at,
+        1,
+        False,
+    )
+
+
+def test_an_earlier_finding_is_reported_before_an_unreadable_line() -> None:
+    first = chained(effect(), None)
+    second = chained(effect(), first)
+    tampered = replace(second, entry_hash="0" * 64)
+    fifth = chained_after_unreadable(effect(), position=4, stored=b"{")
+    verdict = verify(
+        (first, tampered, fifth),
+        scope="local",
+        from_sequence=1,
+        grades_before={},
+        unreadable_at=4,
+    )
+    assert (verdict.condition, verdict.sequence) == (ChainCondition.gap_at, 3)
+    assert verdict.to_sequence == 5
+    broken = verify(
+        (first, tampered),
+        scope="local",
+        from_sequence=1,
+        grades_before={},
+        unreadable_at=3,
+    )
+    assert (broken.condition, broken.sequence) == (ChainCondition.broken_at, 2)
+    assert broken.found == "0" * 64
+
+
+def test_an_unreadable_line_outside_the_asked_range_says_nothing_about_it() -> None:
+    first = chained(effect(), None)
+    second = chained(effect(), first)
+    verdict = verify(
+        (first, second),
+        scope="local",
+        from_sequence=1,
+        to_sequence=2,
+        grades_before={},
+        unreadable_at=3,
+    )
+    assert verdict.condition is ChainCondition.intact

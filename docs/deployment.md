@@ -329,6 +329,19 @@ status result carries it as a reconciliation `not_run` with every count null,
 because a store that cannot be read is no evidence that a decision is missing.
 Two daemons over one root are refused: the second exits `decision_store_unusable`.
 
+A chain is read the same way. A torn final line is dropped at the next append
+and declared as a `torn` gap. A complete line that does not recompute, or that
+cannot be read as an entry at all — bytes that are not JSON or not UTF-8, a
+document that is not an entry, an entry of another scope — is a break: the
+daemon keeps recording after it (an entry following an unreadable line names
+it by the SHA-256 of its bytes), every read and export whose range covers it
+answers `broken_at` at its position beside the entries it could read on both
+sides, and the line is never removed or repaired. A start over such a chain is
+not refused: it names the file and the line on standard error
+(`evidence chain: PATH: line N (…) is not a readable entry; …`), and the status
+result carries that scope's reconciliation as `not_run`, because a chain that
+cannot be read whole is no basis for a comparison.
+
 `policy/<hex>.toml` is the archive of every policy version a decision has
 named: the exact bytes the authority read, under the SHA-256 of those bytes,
 written once and never rewritten. The version the daemon starts on is archived

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from sayfirst_control_plane.adapters.memory.evidence_store import InMemoryEviden
 from sayfirst_control_plane.domain.evidence_chain import (
     EvidenceRecord,
     Principal,
+    UnreadableEntry,
     canonical_json,
     chained,
     entry_to_document,
@@ -224,3 +226,95 @@ def test_the_torn_recovery_never_removes_a_complete_entry(tmp_path: Path) -> Non
     entries = store.read_range("local", from_sequence=1)
     assert entries[0] == first
     assert entries[1] == second
+
+
+def _alter(line: bytes, how: str) -> bytes:
+    """One byte of a stored line changed, so that it holds no entry of `local` any more."""
+    altered = bytearray(line)
+    if how == "json":
+        altered[0] = ord("x")
+    elif how == "utf8":
+        altered[line.index(b'"kind":"') + len(b'"kind":"')] = 0xFF
+    elif how == "shape":
+        altered[line.index(b'"sequence"') + len(b'"sequenc')] = ord("f")
+    elif how == "scope":
+        altered[line.index(b'"scope":"local"') + len(b'"scope":"loca')] = ord("m")
+    else:  # pragma: no cover - the parametrisation names every way
+        raise AssertionError(how)
+    assert len(altered) == len(line)
+    return bytes(altered)
+
+
+@pytest.mark.parametrize("how", ["json", "utf8", "shape", "scope"])
+def test_an_append_after_an_unreadable_last_line_keeps_recording_and_declares_it(
+    tmp_path: Path, how: str
+) -> None:
+    """Article 10: a line no entry can be read from is a break, never a stopped recorder."""
+    store = FileEvidenceStore(tmp_path / "unreadable", clock=FixedClock())
+    first = store.append(record())
+    store.append(record())
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    damaged = _alter(lines[-1], how)
+    target.write_bytes(b"\n".join((*lines[:-1], damaged)) + b"\n")
+
+    assert store.latest_sequence("local") == 2
+    third = store.append(record())
+
+    assert third.sequence == 3
+    assert third.previous_hash == hashlib.sha256(damaged).hexdigest()
+    assert store.latest_sequence("local") == 3
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 2
+    assert raised.value.where.startswith(f"{target}: line 2 (")
+    assert raised.value.readable == (first, third)
+    assert store.read_range("local", from_sequence=3) == (third,)
+    assert store.read_range("local", from_sequence=1, to_sequence=1) == (first,)
+    verdict = verify(
+        raised.value.readable,
+        scope="local",
+        from_sequence=1,
+        to_sequence=3,
+        grades_before={},
+        unreadable_at=raised.value.sequence,
+    )
+    assert (verdict.condition.value, verdict.sequence) == ("broken_at", 2)
+
+
+def test_an_unreadable_line_in_the_middle_is_named_and_what_follows_it_is_read(
+    tmp_path: Path,
+) -> None:
+    store = FileEvidenceStore(tmp_path / "middle", clock=FixedClock())
+    entries = [store.append(record()) for _ in range(4)]
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    lines[1] = _alter(lines[1], "json")
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    fifth = store.append(record())
+
+    assert fifth.sequence == 5
+    assert fifth.previous_hash == entries[3].entry_hash
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 2
+    assert raised.value.readable == (entries[0], entries[2], entries[3], fifth)
+
+
+def test_a_file_of_unreadable_lines_is_counted_from_the_start(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "garbage", clock=FixedClock())
+    target = store.location().scope_path("local")
+    assert target is not None
+    target.write_bytes(b"not an entry\n\n")
+
+    assert store.latest_sequence("local") == 2
+    first = store.append(record())
+
+    assert first.sequence == 3
+    assert first.previous_hash == hashlib.sha256(b"").hexdigest()
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert (raised.value.sequence, raised.value.readable) == (1, (first,))

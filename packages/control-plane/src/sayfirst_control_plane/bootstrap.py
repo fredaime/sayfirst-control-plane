@@ -768,6 +768,12 @@ def _recover_and_open(
             if scope == COMPOSITION_SCOPE or journal.open_epochs(scope):
                 recovery.open_epoch(scope)
             recovery.reconcile_at_start(scope)
+            damage = recovery.unreadable.get(scope)
+            if damage is not None:
+                # A historical discrepancy, not a store this account cannot
+                # use: it refuses no start (S8), and it is named here with the
+                # file and the line, beside the decision store's own.
+                LOG_START.warning("evidence chain: %s", damage)
     except (RecoveryJournalUnavailable, OSError) as error:
         raise StartRefused(
             "recovery_store_unusable",

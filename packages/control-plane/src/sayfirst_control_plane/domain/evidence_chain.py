@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from itertools import pairwise
@@ -134,6 +134,40 @@ _RECOVERY_REQUIRED: Final = {
 
 class InvalidEvidence(ValueError):
     """The supplied entries cannot belong to the requested chain."""
+
+
+class UnreadableEntry(ValueError):
+    """A store holds a line, at `sequence` of a range it was asked for, that is no entry.
+
+    Bytes that do not parse, a document that is not an entry, an entry of
+    another scope: each is a record that was written and is not what was
+    written any more, which is what a line whose hash no longer recomputes is
+    too. It is a break in the chain and is declared as one (article 10), never
+    an exception that ends a read or the recording.
+
+    `sequence` is the position the line stands at — one past the last entry
+    the store could read before it — and `where` names the file and the line,
+    so an operator can find it. `readable` is every entry of the requested
+    range the store could read, on both sides of the line, so a reader is
+    told what is there as well as where it stops being checkable.
+    """
+
+    def __init__(
+        self,
+        scope: str,
+        sequence: int,
+        where: str,
+        *,
+        readable: tuple[EvidenceEntry, ...] = (),
+    ) -> None:
+        super().__init__(
+            f"{where} is not a readable entry; the chain of scope {scope!r} is broken at "
+            f"sequence {sequence}"
+        )
+        self.scope = scope
+        self.sequence = sequence
+        self.where = where
+        self.readable = readable
 
 
 @dataclass(frozen=True)
@@ -611,6 +645,31 @@ def chained_after_break(record: EvidenceRecord, previous: EvidenceEntry) -> Evid
     )
 
 
+def chained_after_unreadable(
+    record: EvidenceRecord, *, position: int, stored: bytes
+) -> EvidenceEntry:
+    """Continue a chain whose last stored line cannot be read as an entry at all.
+
+    The same answer `chained_after_break` gives to a predecessor that does not
+    verify, for one that cannot be read: the recorder keeps recording and the
+    verifier reports `broken_at` at the line's position. There is no
+    `entry_hash` to name, so the new entry names the stored line as it stands
+    — the SHA-256 of its bytes, without the newline — which anyone holding the
+    file can recompute, and nothing is repaired away (article 2).
+    """
+    if position < FIRST_SEQUENCE:
+        raise ValueError("an unreadable line stands at a sequence")
+    sequence = position + 1
+    previous_hash = hashlib.sha256(stored).hexdigest()
+    return EvidenceEntry(
+        **record.__dict__,
+        sequence=sequence,
+        previous_hash=previous_hash,
+        entry_hash=_hash(record, sequence, previous_hash),
+        preimage_version=PREIMAGE_VERSION,
+    )
+
+
 def chained(record: EvidenceRecord, previous: EvidenceEntry | None) -> EvidenceEntry:
     """Place one record after its same-scope predecessor under the pinned recipe."""
     if previous is not None and previous.scope != record.scope:
@@ -724,6 +783,14 @@ def _grades(
     )
 
 
+def _declared_gaps(entries: Sequence[EvidenceEntry]) -> tuple[DeclaredGap, ...]:
+    return tuple(
+        DeclaredGap(entry.sequence, str(entry.body["reason"]), int(entry.body["count"]))
+        for entry in entries
+        if entry.kind == "gap"
+    )
+
+
 def _verdict(
     entries: Sequence[EvidenceEntry],
     *,
@@ -749,11 +816,7 @@ def _verdict(
         found=found,
         version=version,
         covers_an_entry=bool(entries),
-        declared_gaps=tuple(
-            DeclaredGap(entry.sequence, str(entry.body["reason"]), int(entry.body["count"]))
-            for entry in entries
-            if entry.kind == "gap"
-        ),
+        declared_gaps=_declared_gaps(entries),
         grades=_grades(entries if graded_entries is None else graded_entries, grades_before),
     )
 
@@ -765,6 +828,7 @@ def verify(
     from_sequence: int,
     to_sequence: int | None = None,
     grades_before: Mapping[str, Grade],
+    unreadable_at: int | None = None,
 ) -> ChainVerdict:
     """Verify one requested range and refuse every undeclared absence.
 
@@ -778,6 +842,11 @@ def verify(
     `unverifiable` is the absence of one — a recipe this daemon holds no reader
     for, or an entry that recipe cannot be applied to — and must not be
     rendered as damage to the chain (article 2).
+
+    `unreadable_at` is the position of a stored line the store could not read
+    as an entry (`UnreadableEntry`); `entries` are the ones it could. Such a
+    line is a recorded entry that is not what was recorded, so the range is
+    `broken_at` there unless it already stopped being clean before it.
     """
     if not scope:
         raise InvalidEvidence("scope is required")
@@ -789,6 +858,18 @@ def verify(
         raise InvalidEvidence("entries from another scope cannot be verified here")
     if any(right.sequence <= left.sequence for left, right in pairwise(entries)):
         raise InvalidEvidence("entries are out of sequence order")
+    if (
+        unreadable_at is not None
+        and from_sequence <= unreadable_at
+        and (to_sequence is None or unreadable_at <= to_sequence)
+    ):
+        return _verified_up_to_unreadable(
+            entries,
+            scope=scope,
+            from_sequence=from_sequence,
+            unreadable_at=unreadable_at,
+            grades_before=grades_before,
+        )
     if not entries:
         if to_sequence is None:
             return _verdict(
@@ -902,4 +983,47 @@ def verify(
         from_sequence=from_sequence,
         condition=ChainCondition.intact,
         grades_before=grades_before,
+    )
+
+
+def _verified_up_to_unreadable(
+    entries: Sequence[EvidenceEntry],
+    *,
+    scope: str,
+    from_sequence: int,
+    unreadable_at: int,
+    grades_before: Mapping[str, Grade],
+) -> ChainVerdict:
+    """The verdict of a range holding a line no entry could be read from.
+
+    What comes before the line is verified as any range is, and its own
+    finding, if it has one, is the earlier one and is reported. Otherwise the
+    range is `broken_at` the line: nothing was recomputed there because there
+    was nothing to recompute from, so `expected` and `found` are null. The
+    entries after it are served and their declared gaps reported, as a range
+    broken at a hash is; grades stop at the break.
+    """
+    before = [entry for entry in entries if entry.sequence < unreadable_at]
+    if unreadable_at > from_sequence:
+        earlier = verify(
+            before,
+            scope=scope,
+            from_sequence=from_sequence,
+            to_sequence=unreadable_at - 1,
+            grades_before=grades_before,
+        )
+        if earlier.condition is not ChainCondition.intact:
+            return replace(
+                earlier,
+                to_sequence=entries[-1].sequence if entries else None,
+                declared_gaps=_declared_gaps(entries),
+            )
+    return _verdict(
+        entries,
+        scope=scope,
+        from_sequence=from_sequence,
+        condition=ChainCondition.broken_at,
+        sequence=unreadable_at,
+        grades_before=grades_before,
+        graded_entries=before,
     )

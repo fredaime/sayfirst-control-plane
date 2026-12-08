@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -16,9 +18,11 @@ from sayfirst_control_plane.domain.evidence_chain import (
     EvidenceEntry,
     EvidenceRecord,
     Principal,
+    UnreadableEntry,
     canonical_json,
     chained,
     chained_after_break,
+    chained_after_unreadable,
     entry_from_document,
     entry_to_document,
     entry_verifies,
@@ -30,6 +34,35 @@ from sayfirst_control_plane.ports.evidence_store import StoreLocation
 _ENTRY_BOUND: Final = 524_288
 _TAIL_BOUND: Final = _ENTRY_BOUND + 1
 _RECOVERY_PRINCIPAL: Final = Principal("service", "daemon")
+#: What reading stored bytes as an entry can raise. The bytes are the file's,
+#: not this process's, so every one of these says the same thing about them:
+#: they are not an entry (`_read_line`).
+_UNREADABLE: Final = (
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    OverflowError,
+    RecursionError,
+)
+
+LOG = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _Unreadable:
+    """A complete stored line no entry of this chain could be read from.
+
+    `position` is where it stands in the chain: one past the line before it,
+    counted from the last entry that could be read. `stored` is the line as
+    it stands, without its newline, and `why` names the kind of failure and
+    never repeats the bytes, which are the file's and could say anything.
+    """
+
+    position: int
+    line: int
+    stored: bytes
+    why: str
 
 
 class _SystemClock:
@@ -122,7 +155,7 @@ class FileEvidenceStore:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX)
                 torn = self._recover_torn_tail(descriptor)
-                previous = self._last_entry(descriptor)
+                previous = self._last_line(descriptor, record.scope)
                 if torn:
                     previous = self._write(descriptor, self._torn_gap(record.scope, previous))
                 entry = self._place(record, previous)
@@ -131,7 +164,9 @@ class FileEvidenceStore:
             finally:
                 os.close(descriptor)
 
-    def _place(self, record: EvidenceRecord, previous: EvidenceEntry | None) -> EvidenceEntry:
+    def _place(
+        self, record: EvidenceRecord, previous: EvidenceEntry | _Unreadable | None
+    ) -> EvidenceEntry:
         """Place the record, and leave a predecessor that does not verify visible.
 
         Refusing to record anything more because one stored line does not
@@ -139,7 +174,23 @@ class FileEvidenceStore:
         good. Article 10 declares the damage instead: the entry names the
         stored predecessor as it stands and the verifier reports `broken_at`
         there, so the recorder keeps recording and the reader keeps being told.
+
+        A predecessor that cannot be read at all is the same event, one byte
+        further: it is answered the same way, and said once on the daemon's
+        log with the file and the line, so an operator can find it.
         """
+        if isinstance(previous, _Unreadable):
+            LOG.warning(
+                "evidence chain: %s: line %d (%s) is not a readable entry; the chain is broken "
+                "at sequence %d and is recorded after it",
+                self._file_for(record.scope),
+                previous.line,
+                previous.why,
+                previous.position,
+            )
+            return chained_after_unreadable(
+                record, position=previous.position, stored=previous.stored
+            )
         if previous is not None and not entry_verifies(previous):
             return chained_after_break(record, previous)
         return chained(record, previous)
@@ -179,7 +230,7 @@ class FileEvidenceStore:
         os.fsync(descriptor)
         return True
 
-    def _torn_gap(self, scope: str, previous: EvidenceEntry | None) -> EvidenceEntry:
+    def _torn_gap(self, scope: str, previous: EvidenceEntry | _Unreadable | None) -> EvidenceEntry:
         now = self._clock.now()
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("clock must return an offset-aware instant")
@@ -200,7 +251,14 @@ class FileEvidenceStore:
         )
         return self._place(gap, previous)
 
-    def _last_entry(self, descriptor: int) -> EvidenceEntry | None:
+    def _last_line(self, descriptor: int, scope: str) -> EvidenceEntry | _Unreadable | None:
+        """The last complete line: the entry it holds, or where an unreadable one stands.
+
+        The tail is read first, because the last line is all an append needs.
+        A last line that is no entry has no sequence of its own, so its
+        position is counted from the entries before it, and that takes the
+        whole file; it is read only then.
+        """
         size = os.lseek(descriptor, 0, os.SEEK_END)
         if size == 0:
             return None
@@ -215,15 +273,15 @@ class FileEvidenceStore:
             else:
                 complete = b""
             if complete and (size == amount or b"\n" in complete):
-                line = complete.rsplit(b"\n", 1)[-1]
-                document = json.loads(line)
-                if not isinstance(document, dict):
-                    raise ValueError("stored evidence entry is not an object")
-                return entry_from_document(document)
+                answered = _read_line(complete.rsplit(b"\n", 1)[-1], scope)
+                if isinstance(answered, EvidenceEntry):
+                    return answered
+                break
             if amount in (size, _TAIL_BOUND):
                 break
             amount = min(size, _TAIL_BOUND, amount * 2)
-        raise ValueError("stored evidence entry exceeds the bounded tail")
+        lines = _scan(os.pread(descriptor, size, 0), scope)
+        return lines[-1] if lines else None
 
     def read_range(
         self, scope: str, *, from_sequence: int, to_sequence: int | None = None
@@ -235,18 +293,26 @@ class FileEvidenceStore:
         with self._lock_for(scope), target.open("rb") as stream:
             fcntl.flock(stream.fileno(), fcntl.LOCK_SH)
             raw = stream.read()
-        lines = raw.splitlines() if raw.endswith(b"\n") else raw.splitlines()[:-1]
-        entries = []
-        for line in lines:
-            document = json.loads(line)
-            if not isinstance(document, dict):
-                raise ValueError("stored evidence entry is not an object")
-            entry = entry_from_document(document)
-            if entry.sequence >= from_sequence and (
-                to_sequence is None or entry.sequence <= to_sequence
-            ):
-                entries.append(entry)
-        return tuple(entries)
+
+        def requested(sequence: int) -> bool:
+            return sequence >= from_sequence and (to_sequence is None or sequence <= to_sequence)
+
+        lines = _scan(raw, scope)
+        entries = tuple(
+            item for item in lines if isinstance(item, EvidenceEntry) and requested(item.sequence)
+        )
+        damaged = next(
+            (item for item in lines if isinstance(item, _Unreadable) and requested(item.position)),
+            None,
+        )
+        if damaged is not None:
+            raise UnreadableEntry(
+                scope,
+                damaged.position,
+                f"{target}: line {damaged.line} ({damaged.why})",
+                readable=entries,
+            )
+        return entries
 
     def latest_sequence(self, scope: str) -> int | None:
         target = self._file_for(scope)
@@ -256,10 +322,12 @@ class FileEvidenceStore:
             descriptor = os.open(target, os.O_RDONLY)
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_SH)
-                entry = self._last_entry(descriptor)
+                last = self._last_line(descriptor, scope)
             finally:
                 os.close(descriptor)
-        return entry.sequence if entry is not None else None
+        if isinstance(last, _Unreadable):
+            return last.position
+        return last.sequence if last is not None else None
 
     def location(self) -> StoreLocation:
         return StoreLocation(
@@ -270,6 +338,49 @@ class FileEvidenceStore:
                 "version and a partial removal is an undeclared gap the verifier refuses"
             ),
         )
+
+
+def _read_line(line: bytes, scope: str) -> EvidenceEntry | str:
+    """The entry one complete stored line holds, or why it holds none.
+
+    Invalid JSON, invalid UTF-8, a document that is not an entry, an entry of
+    another scope, a line longer than any entry this store writes: each is a
+    line that is not an entry of this chain, and each is answered here rather
+    than raised out of a read or an append, so the caller can declare it.
+    """
+    if len(line) >= _ENTRY_BOUND:
+        return "longer than any entry"
+    try:
+        document = json.loads(line)
+        if not isinstance(document, dict):
+            return "not an object"
+        entry = entry_from_document(document)
+    except _UNREADABLE as error:
+        return type(error).__name__
+    if entry.scope != scope:
+        return "an entry of another scope"
+    return entry
+
+
+def _scan(raw: bytes, scope: str) -> list[EvidenceEntry | _Unreadable]:
+    """Every complete line of a chain file, read as an entry or placed as unreadable.
+
+    The bytes after the last newline are no entry: no append completed for
+    them (`_recover_torn_tail`). A line no entry can be read from stands one
+    past the line before it.
+    """
+    complete = raw[: raw.rfind(b"\n") + 1]
+    lines: list[EvidenceEntry | _Unreadable] = []
+    position = 0
+    for number, line in enumerate(complete.split(b"\n")[:-1], start=1):
+        answered = _read_line(line, scope)
+        if isinstance(answered, EvidenceEntry):
+            position = answered.sequence
+            lines.append(answered)
+        else:
+            position += 1
+            lines.append(_Unreadable(position, number, line, answered))
+    return lines
 
 
 def _while(doing: str, target: Path, error: OSError) -> OSError:
