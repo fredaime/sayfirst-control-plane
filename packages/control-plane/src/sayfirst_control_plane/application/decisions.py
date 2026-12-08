@@ -165,8 +165,10 @@ class DecisionEvidence(Protocol):
     Article 10: a decision answered is on its chain, or the chain declares it is
     not. The chain's own rules are where an entry is refused, so the entry is
     built before the answer leaves and not after it, where a refusal could only
-    be logged. `check` runs before the decision is appended and raises for an
-    entry the chain would refuse; `prepare` builds it with the position the
+    be logged. `check` runs before the decision is appended, opens the scope's
+    recording epoch so that no decision is committed outside one (C3), and
+    raises for an entry the chain would refuse or an epoch it cannot open;
+    `prepare` builds it with the position the
     append returned, and the caller that composed this hands what it built to
     the pipeline whatever becomes of the answer; `declare_unrecorded` names a
     committed decision on the chain as having no entry, the way recovery names

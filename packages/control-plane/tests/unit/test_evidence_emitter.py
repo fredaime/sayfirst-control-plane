@@ -514,3 +514,36 @@ def test_a_close_that_saw_a_record_lost_after_it_began_is_not_a_clean_close() ->
     assert again.emit(record(clock, "while-closing")) is False
     again._closing = False
     assert again.close(timeout=2) is False
+
+
+def test_checking_a_decisions_entry_opens_its_scopes_epoch_first() -> None:
+    """C3: no decision is committed outside an epoch, the first of a scope included."""
+    clock = Clock()
+    opened: list[str] = []
+    emitter = EvidenceEmitter(
+        InMemoryEvidenceStore(), clock=clock, before_first_event=opened.append
+    )
+    for _ in range(2):
+        emitter.check_effect(
+            scope="fresh",
+            connection=_connection(),
+            principal=Principal("user", "example"),
+            capability="example.effect",
+            decision=_recorded_decision(clock, position=None),
+        )
+    assert opened == ["fresh"]
+
+    def refuse(scope: str) -> None:
+        raise OSError("the recovery journal cannot be appended")
+
+    closed = EvidenceEmitter(InMemoryEvidenceStore(), clock=clock, before_first_event=refuse)
+    with pytest.raises(OSError, match="recovery journal"):
+        closed.check_effect(
+            scope="fresh",
+            connection=_connection(),
+            principal=Principal("user", "example"),
+            capability="example.effect",
+            decision=_recorded_decision(clock, position=None),
+        )
+    emitter.close()
+    closed.close()

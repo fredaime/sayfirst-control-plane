@@ -757,8 +757,9 @@ def _recover_and_open(
     is served — an epoch the previous life left open is declared unclean and
     its lost decisions named — and the local scope, and any scope recovery
     wrote to, is opened for this life before the composition record, so no
-    event is ever accepted into an unopened epoch. Every other scope opens on
-    its first event.
+    event is ever accepted into an unopened epoch. Every other scope opens
+    before its first decision is committed, or at its first event, whichever
+    comes first, so no decision is committed into an unopened epoch either.
     A journal the daemon cannot read or append is a start refusal by name; a
     historical discrepancy is a status fact and refuses nothing.
     """
@@ -775,8 +776,9 @@ def _recover_and_open(
             # and the markers recovery appends fall inside a span this life's
             # own clean stop will close; an epoch the previous life left open
             # is then closed over the entries that life produced. A scope with
-            # nothing to recover is opened only when its first event arrives,
-            # by the emitter's hook, so a chain that saw nothing gains nothing.
+            # nothing to recover is opened only when its first decision or its
+            # first event arrives, by the emitter, so a chain that saw nothing
+            # gains nothing.
             if scope == COMPOSITION_SCOPE or journal.open_epochs(scope):
                 recovery.open_epoch(scope)
             recovery.reconcile_at_start(scope)

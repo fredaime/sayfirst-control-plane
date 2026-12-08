@@ -21,7 +21,11 @@ that this file does not announce under its own release fails the packaging test.
   takes no decision once it has begun and waits, up to five seconds, for the
   decisions in flight to reach the pipeline before it closes it; it marks the
   epoch `clean_stop` only when nothing was lost, so the next start otherwise
-  names those decisions as it does after a crash. The test kit's reference
+  names those decisions as it does after a crash. A scope's recovery epoch is
+  opened, durably, before its first decision is committed rather than at its
+  first evidence event, so the first decision of a scope is named after a
+  crash like any other; an epoch that cannot be opened refuses the ask with
+  `decision_store_unavailable`, nothing committed. The test kit's reference
   validator reads `pattern` the same way.
 - The project has a landing page, `docs/site/index.html`, which
   `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with

@@ -403,3 +403,113 @@ def test_an_ask_that_arrives_once_the_stop_has_begun_is_refused_with_nothing_rec
     assert [
         envelope.decision.decision_ref for envelope in _decision_store(first).scan("local")
     ] == held
+
+
+# -- the first decision of a scope no decision was ever taken in ---------------------
+
+
+FRESH_SCOPE = "neverdecided"
+
+
+def _fresh_scope_root(tmp_path: Path) -> Path:
+    """A root whose policy allows the ask in a scope nothing was ever decided in."""
+    from composed_daemon import policy_document
+
+    root = tmp_path / "fresh"
+    root.mkdir(mode=0o700)
+    policy = root / "policy.toml"
+    policy.write_text(
+        policy_document([("allow", "example.effect")]).replace(
+            'scope = "local"', f'scope = "{FRESH_SCOPE}"'
+        ),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+    return root
+
+
+def _held_in_a_fresh_scope(composed: Any, monkeypatch: Any, tmp_path: Path) -> tuple:
+    release = threading.Event()
+    held = answers_wait_for(monkeypatch, release)
+    first = composed(root=_fresh_scope_root(tmp_path), rewrite_policy=False)
+    answers: list[object] = []
+
+    def ask() -> None:
+        try:
+            answers.append(_ask(first, _body(scope=FRESH_SCOPE), stream=False))
+        except (AssertionError, OSError) as failure:
+            answers.append(failure)
+
+    asker = threading.Thread(target=ask, daemon=True)
+    asker.start()
+    _wait_until(lambda: len(held) == 1)
+    return first, release, held, asker
+
+
+def _fresh_chain(session: Any) -> list[dict]:
+    path = Path(session.daemon.settings.socket_path).parent / "evidence" / f"{FRESH_SCOPE}.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def _named_at_the_next_start(composed: Any, first: Any, held: list[str]) -> Any:
+    second = composed(root=first.root, rewrite_policy=False)
+    entries = _fresh_chain(second)
+    assert decisions_off_the_chain(_decision_store(second), entries, FRESH_SCOPE) == [], (
+        "the first decision of a scope is neither recorded nor declared after the stop"
+    )
+    (gap,) = [
+        entry
+        for entry in entries
+        if entry["kind"] == "gap" and entry["body"]["reason"] == "unflushed"
+    ]
+    assert gap["body"]["decision_ids"] == held
+    return second
+
+
+def test_the_first_decision_of_a_scope_is_named_after_the_process_dies(
+    composed, monkeypatch, tmp_path
+) -> None:  # type: ignore[no-untyped-def]
+    """C3, C4: a scope's epoch is open before its first decision is committed.
+
+    The daemon dies — no drain, no marker — while the first decision ever
+    taken in a scope is committed and its answer is being written. The epoch
+    was opened only by the scope's first evidence event, which had not
+    happened, so the next start found no epoch to reconcile and the decision
+    was on no entry and in no gap.
+    """
+    first, release, held, asker = _held_in_a_fresh_scope(composed, monkeypatch, tmp_path)
+    # What a process that dies leaves: the listener and the root's writer lock
+    # released by the kernel, nothing drained, nothing marked.
+    services, first.daemon.services = first.daemon.services, None
+    first.daemon.stop()
+    services.decision_store.close()
+    second = None
+    try:
+        second = _named_at_the_next_start(composed, first, held)
+    finally:
+        # The dead life's threads are this process's: the next life stops
+        # first, so the held answer it releases writes into no chain in use.
+        if second is not None:
+            second.close()
+        release.set()
+        asker.join(10)
+        services.decisions.grants.shutdown()
+        services.emitter.close()
+
+
+def test_the_first_decision_of_a_scope_is_named_after_a_stop_that_could_not_wait(
+    composed, monkeypatch, tmp_path
+) -> None:  # type: ignore[no-untyped-def]
+    """C3, C4: past the stop's bound, the first decision of a scope is named, not lost."""
+    from sayfirst_control_plane import bootstrap
+
+    monkeypatch.setattr(bootstrap, "STOP_GRACE_SECONDS", 0.2, raising=False)
+    first, release, held, asker = _held_in_a_fresh_scope(composed, monkeypatch, tmp_path)
+    first.close()
+    try:
+        _named_at_the_next_start(composed, first, held)
+    finally:
+        release.set()
+        asker.join(10)

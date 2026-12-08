@@ -367,7 +367,16 @@ class EvidenceEmitter:
         stands in for it; `prepare_effect` builds the entry again with the
         position the append returned. No grade is evaluated and no payload is
         redacted here: both belong to the entry that is written.
+
+        The scope's recording epoch is opened here, durably, before the check
+        (C3). A scope's epoch used to open at its first evidence event, which
+        comes after the decision is committed, so the first decision of a scope
+        could be committed and answered with no epoch open for it, and a
+        process that died before the hand-over left the next start nothing to
+        reconcile: no entry, no gap. An epoch that cannot be opened refuses the
+        ask here, with nothing committed.
         """
+        self._open_scope(scope or "local")
         if decision.position is None and decision.evaluation_recipe is not None:
             decision = replace(decision, position=_POSITION_NOT_YET_ASSIGNED)
         _check(
