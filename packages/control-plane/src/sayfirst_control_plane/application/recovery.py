@@ -240,28 +240,29 @@ class RecoveryWriter:
         declare. The status result carries the scope as that `not_run`
         reconciliation, and a read on it answers `decision_store_unavailable`.
 
-        A chain holding a line no entry can be read from is the same case from
-        the other side: a comparison over the entries around it would count
-        what is missing from it as missing from the authority, or say nothing
-        of it, and an epoch closed over it would name a span nobody can read
-        whole. So the reconciliation does not run, the epoch stays open, and
-        the break is kept here for the start to name; the store records past
-        it and every read of the range declares it (article 10).
+        A chain holding a line no entry can be read from is a break, declared
+        by every read of its range (article 10), and the rest of the chain is
+        still read. The epochs a dead process left open are closed and every
+        decision they answered without a surviving effect is named, over the
+        entries that can be read: a decision whose effect was on the damaged
+        line has no readable effect either, so it is named too. Only the
+        comparison of contents needs the whole chain, so the report is
+        `not_run`, and the break is kept here for the start to name.
         """
         self.unreadable.pop(scope, None)
         try:
             entries = list(self._read_all(scope))
+            whole = True
         except UnreadableEntry as damage:
             self.unreadable[scope] = damage
-            report = ReconciliationReport.not_run(scope)
-            self.reports[scope] = report
-            return report
+            entries = [core_owned_entry(item) for item in damage.readable]
+            whole = False
         try:
             for record in self._open_records(scope):
                 if record.epoch_id == self.recording_epoch:
                     continue  # this life's own epoch, open on purpose
                 entries = self._reconcile_epoch(scope, record, entries)
-            report = self._compare(scope, entries)
+            report = self._compare(scope, entries) if whole else ReconciliationReport.not_run(scope)
         except DecisionStoreUnavailable:
             report = ReconciliationReport.not_run(scope)
         self.reports[scope] = report

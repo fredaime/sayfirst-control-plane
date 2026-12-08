@@ -36,15 +36,22 @@ that this file does not announce under its own release fails the packaging test.
   the deployer, under the dates Regulation (EU) 2026/1744 set, and keeps the
   constitution's article numbers apart from the Act's.
 - A line of an evidence chain that cannot be read as an entry — not JSON, not
-  UTF-8, not an entry, or an entry of another scope — is now a break the
-  daemon declares, as a line whose hash does not recompute already was. The
-  store records after it, naming the stored line by the SHA-256 of its bytes;
+  UTF-8, not an entry, an entry of another scope, a value the daemon cannot
+  take or render, or a sequence that does not follow the line before it — is
+  now a break the daemon declares, as a line whose hash does not recompute
+  already was; so are bytes after the last newline longer than any entry,
+  which are kept and ended with a newline. The store records after the line,
+  at the next sequence, naming an unreadable line by the SHA-256 of its bytes;
   every evidence read or export over it answers `broken_at` at its position,
   beside the entries on both sides of it; and a start over such a chain serves,
-  names the file and the line on standard error, and reports that scope's
-  reconciliation `not_run`. A line of the decision store or of the recovery
-  journal nested deeper than the JSON parser descends is read as the malformed
-  line it is, like any other.
+  names the file and the line on standard error, closes the epochs a dead
+  process left open and names their decisions without a readable effect in an
+  `unflushed` gap, and reports that scope's reconciliation `not_run`. The
+  policy archive answers `absent` for a version that is not a digest. A
+  reconciliation that still meets a stored value it cannot read refuses the
+  start as `recovery_store_unusable`, naming the scope. A line of the decision
+  store or of the recovery journal nested deeper than the JSON parser descends
+  is read as the malformed line it is, like any other.
 
 ## 0.3.3
 

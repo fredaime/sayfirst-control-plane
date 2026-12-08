@@ -23,6 +23,7 @@ from sayfirst_control_plane.domain.evidence_chain import (
     chained,
     chained_after_break,
     chained_after_unreadable,
+    core_owned_entry,
     entry_from_document,
     entry_to_document,
     entry_verifies,
@@ -77,6 +78,11 @@ class FileEvidenceStore:
         self._clock = clock or _SystemClock()
         self._locks_guard = Lock()
         self._locks: dict[str, Lock] = {}
+        #: Per scope, the last line this store read or wrote and the identity
+        #: of the file it was in (device, inode, size, mtime, ctime). A file
+        #: that is not the one this store last saw is scanned whole again, so
+        #: an append places its entry where a reader would count it.
+        self._last: dict[str, tuple[tuple[int, ...], EvidenceEntry | _Unreadable | None]] = {}
 
     def _lock_for(self, scope: str) -> Lock:
         with self._locks_guard:
@@ -203,6 +209,7 @@ class FileEvidenceStore:
         while view:
             view = view[os.write(descriptor, view) :]
         os.fsync(descriptor)
+        self._last[entry.scope] = (_identity(descriptor), entry)
         return entry
 
     def _recover_torn_tail(self, descriptor: int) -> bool:
@@ -214,6 +221,12 @@ class FileEvidenceStore:
         record (article 3) — and leaving them would refuse every further append
         to this scope for good, which is a denial of evidence, not a protection.
         The loss is declared by the caller of this method as a `torn` gap.
+
+        Bytes after the last newline that are longer than any entry are not
+        what a dead append leaves: no append writes that many. They are kept,
+        ended with a newline, and from then on are a line that is no entry —
+        a break the verifier declares (`_read_line`), never a removal and never
+        a refusal of every further append.
         """
         size = os.lseek(descriptor, 0, os.SEEK_END)
         if size == 0 or os.pread(descriptor, 1, size - 1) == b"\n":
@@ -224,7 +237,9 @@ class FileEvidenceStore:
         if b"\n" in tail:
             keep = size - window + tail.rindex(b"\n") + 1
         elif window < size:
-            raise ValueError("the incomplete evidence entry exceeds the bounded tail")
+            os.write(descriptor, b"\n")
+            os.fsync(descriptor)
+            return False
         os.ftruncate(descriptor, keep)
         os.lseek(descriptor, 0, os.SEEK_END)
         os.fsync(descriptor)
@@ -254,34 +269,22 @@ class FileEvidenceStore:
     def _last_line(self, descriptor: int, scope: str) -> EvidenceEntry | _Unreadable | None:
         """The last complete line: the entry it holds, or where an unreadable one stands.
 
-        The tail is read first, because the last line is all an append needs.
-        A last line that is no entry has no sequence of its own, so its
-        position is counted from the entries before it, and that takes the
-        whole file; it is read only then.
+        Where a line stands depends on every line before it — a readable entry
+        whose sequence does not follow the line before it is out of place — so
+        the answer is the whole file's, read by the same `_scan` a reader uses.
+        It is kept beside the identity of the file it was read from, and the
+        file is read again only when it is no longer that file: once per life
+        of this store, and again after anything else has written to it.
         """
+        identity = _identity(descriptor)
+        known = self._last.get(scope)
+        if known is not None and known[0] == identity:
+            return known[1]
         size = os.lseek(descriptor, 0, os.SEEK_END)
-        if size == 0:
-            return None
-        amount = min(size, 4096)
-        while amount <= min(size, _TAIL_BOUND):
-            os.lseek(descriptor, size - amount, os.SEEK_SET)
-            tail = os.read(descriptor, amount)
-            if tail.endswith(b"\n"):
-                complete = tail[:-1]
-            elif b"\n" in tail:
-                complete = tail.rsplit(b"\n", 1)[0]
-            else:
-                complete = b""
-            if complete and (size == amount or b"\n" in complete):
-                answered = _read_line(complete.rsplit(b"\n", 1)[-1], scope)
-                if isinstance(answered, EvidenceEntry):
-                    return answered
-                break
-            if amount in (size, _TAIL_BOUND):
-                break
-            amount = min(size, _TAIL_BOUND, amount * 2)
-        lines = _scan(os.pread(descriptor, size, 0), scope)
-        return lines[-1] if lines else None
+        lines = _scan(os.pread(descriptor, size, 0) if size else b"", scope)
+        last = lines[-1] if lines else None
+        self._last[scope] = (identity, last)
+        return last
 
     def read_range(
         self, scope: str, *, from_sequence: int, to_sequence: int | None = None
@@ -359,21 +362,33 @@ def _read_line(line: bytes, scope: str) -> EvidenceEntry | str:
         return type(error).__name__
     if entry.scope != scope:
         return "an entry of another scope"
-    return entry
+    try:
+        # What every later step does with an entry, done once here: a reader
+        # takes the core's own copy of it and renders it, and a line one of
+        # those refuses is no entry of this chain either (article 10).
+        owned = core_owned_entry(entry)
+        entry_to_document(owned)
+    except _UNREADABLE as error:
+        return type(error).__name__
+    return owned
 
 
 def _scan(raw: bytes, scope: str) -> list[EvidenceEntry | _Unreadable]:
     """Every complete line of a chain file, read as an entry or placed as unreadable.
 
     The bytes after the last newline are no entry: no append completed for
-    them (`_recover_torn_tail`). A line no entry can be read from stands one
-    past the line before it.
+    them (`_recover_torn_tail`). A line no entry can be read from, or whose
+    entry does not follow the line before it, stands one past that line.
     """
     complete = raw[: raw.rfind(b"\n") + 1]
     lines: list[EvidenceEntry | _Unreadable] = []
     position = 0
     for number, line in enumerate(complete.split(b"\n")[:-1], start=1):
         answered = _read_line(line, scope)
+        if isinstance(answered, EvidenceEntry) and answered.sequence <= position:
+            # A readable entry that does not follow the line before it is out
+            # of its place in the chain, which is a break at that place.
+            answered = "out of sequence order"
         if isinstance(answered, EvidenceEntry):
             position = answered.sequence
             lines.append(answered)
@@ -381,6 +396,12 @@ def _scan(raw: bytes, scope: str) -> list[EvidenceEntry | _Unreadable]:
             position += 1
             lines.append(_Unreadable(position, number, line, answered))
     return lines
+
+
+def _identity(descriptor: int) -> tuple[int, ...]:
+    """What tells this file apart from any other file, or from itself changed."""
+    facts = os.fstat(descriptor)
+    return (facts.st_dev, facts.st_ino, facts.st_size, facts.st_mtime_ns, facts.st_ctime_ns)
 
 
 def _while(doing: str, target: Path, error: OSError) -> OSError:

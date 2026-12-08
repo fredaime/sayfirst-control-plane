@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -318,3 +319,67 @@ def test_a_file_of_unreadable_lines_is_counted_from_the_start(tmp_path: Path) ->
     with pytest.raises(UnreadableEntry) as raised:
         store.read_range("local", from_sequence=1)
     assert (raised.value.sequence, raised.value.readable) == (1, (first,))
+
+
+def test_an_entry_out_of_sequence_order_is_a_break_and_the_next_append_follows_it(
+    tmp_path: Path,
+) -> None:
+    """Article 10: a readable entry that does not follow its predecessor stands where it is."""
+    store = FileEvidenceStore(tmp_path / "order", clock=FixedClock())
+    entries = [store.append(record()) for _ in range(3)]
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    lines[-1] = lines[-1].replace(b'"sequence":3', b'"sequence":2')
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    assert store.latest_sequence("local") == 3
+    fourth = store.append(record())
+
+    assert fourth.sequence == 4
+    assert fourth.previous_hash == hashlib.sha256(lines[-1]).hexdigest()
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 3
+    assert "out of sequence order" in raised.value.where
+    assert raised.value.readable == (entries[0], entries[1], fourth)
+
+
+def test_an_instant_the_core_cannot_take_is_a_line_that_is_no_entry(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "instant", clock=FixedClock())
+    first = store.append(record())
+    store.append(record())
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    lines[-1] = re.sub(
+        rb'"recorded_at":"[^"]+"', b'"recorded_at":"0001-01-01T00:00:00+23:59"', lines[-1]
+    )
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    third = store.append(record())
+
+    assert third.sequence == 3
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert (raised.value.sequence, raised.value.readable) == (2, (first, third))
+
+
+def test_a_tail_longer_than_any_entry_is_kept_and_becomes_a_break(tmp_path: Path) -> None:
+    """Article 3: bytes no append could have written are not dropped as a torn append."""
+    store = FileEvidenceStore(tmp_path / "long-tail", clock=FixedClock())
+    first = store.append(record())
+    target = store.location().scope_path("local")
+    assert target is not None
+    tail = b"\x00" * (file_store._ENTRY_BOUND + 1)
+    with target.open("ab") as stream:
+        stream.write(tail)
+
+    second = store.append(record())
+
+    assert second.sequence == 3
+    assert second.previous_hash == hashlib.sha256(tail).hexdigest()
+    assert tail + b"\n" in target.read_bytes()
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert (raised.value.sequence, raised.value.readable) == (2, (first, second))

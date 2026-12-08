@@ -101,8 +101,11 @@ The last three name a durable authority of block 2.7 the daemon could not
 prove usable after the privilege drop and before listening: a decision root
 another writer holds or this account cannot recover, a policy archive that
 cannot keep the start version, and a recovery journal it cannot read or
-append. Each is a storage or protection failure, never a historical
-discrepancy, which is reported in status and refuses no start (S8, S9).
+append — or, as a last resort, a reconciliation that met a stored value it
+cannot read and that no store had declared as a break, named by scope and by
+the kind of failure. Each is a storage or protection failure, never a
+historical discrepancy, which is reported in status and refuses no start (S8,
+S9).
 
 One names the configuration file itself: in system mode, a configuration an
 account other than root or its administrator group could write or replace

@@ -124,3 +124,12 @@ def test_the_archive_location_names_its_directory(tmp_path: Path) -> None:
 
 def test_the_version_is_the_digest_of_the_exact_bytes() -> None:
     assert version_of(CONTENT) == "sha256:" + hashlib.sha256(CONTENT).hexdigest()
+
+
+@pytest.mark.parametrize("version", ["policy-1", "sha256:" + "g" + "0" * 63, "../outside", ""])
+def test_a_version_that_is_not_a_digest_is_absent_never_an_exception(
+    tmp_path: Path, version: str
+) -> None:
+    """A2: a stored effect may name any version; the archive holds only digests."""
+    read = FilePolicyArchive(tmp_path / "evidence").read(version)
+    assert (read.version, read.state, read.content) == (version, ArchiveState.absent, None)

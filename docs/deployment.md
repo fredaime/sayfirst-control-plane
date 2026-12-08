@@ -330,17 +330,25 @@ because a store that cannot be read is no evidence that a decision is missing.
 Two daemons over one root are refused: the second exits `decision_store_unusable`.
 
 A chain is read the same way. A torn final line is dropped at the next append
-and declared as a `torn` gap. A complete line that does not recompute, or that
-cannot be read as an entry at all — bytes that are not JSON or not UTF-8, a
-document that is not an entry, an entry of another scope — is a break: the
-daemon keeps recording after it (an entry following an unreadable line names
-it by the SHA-256 of its bytes), every read and export whose range covers it
-answers `broken_at` at its position beside the entries it could read on both
-sides, and the line is never removed or repaired. A start over such a chain is
-not refused: it names the file and the line on standard error
-(`evidence chain: PATH: line N (…) is not a readable entry; …`), and the status
-result carries that scope's reconciliation as `not_run`, because a chain that
-cannot be read whole is no basis for a comparison.
+and declared as a `torn` gap; bytes after the last newline longer than any
+entry are no torn append, and are kept, ended with a newline, as a line that is
+no entry. A complete line that does not recompute, or that cannot be read as an
+entry at all — bytes that are not JSON or not UTF-8, a document that is not an
+entry, an entry of another scope, a value the daemon cannot take or render (an
+instant outside the calendar), an entry whose sequence does not follow the
+line before it — is a break: the daemon keeps recording after it, at the next
+sequence (an entry following an unreadable line names it by the SHA-256 of its
+bytes), every read and export whose range covers it answers `broken_at` at its
+position beside the entries it could read on both sides, and the line is never
+removed or repaired. A start over such a chain is not refused: it names the
+file and the line on standard error (`evidence chain: PATH: line N (…) is not a
+readable entry; …`), closes every epoch a dead process left open and names, in
+an `unflushed` gap, every decision of it with no readable effect — one whose
+effect was on the damaged line included — over the entries it can read; the
+status result carries that scope's reconciliation as `not_run`, because a
+chain that cannot be read whole is no basis for a comparison of contents. An
+effect naming a policy version that is not a digest finds that version
+`absent` in the archive.
 
 `policy/<hex>.toml` is the archive of every policy version a decision has
 named: the exact bytes the authority read, under the SHA-256 of those bytes,
@@ -719,7 +727,9 @@ authority the daemon could not prove usable after the drop and before
 listening: a decision root another daemon holds, or holding a scope file this
 account cannot recover; a policy archive that cannot keep the exact bytes of
 the policy the daemon starts on; and a recovery journal this account cannot
-read or append. Each is a storage or protection failure; a
+read or append — or, as a last resort, a reconciliation that met a stored
+value it cannot read and no store had declared as a break, named by its scope
+and the kind of failure. Each is a storage or protection failure; a
 historical discrepancy between the decision authority and the chain is
 reported in the status result and refuses no start. A daemon that cannot
 decide, cannot

@@ -749,7 +749,13 @@ def _recover_and_open(
     its first event.
     A journal the daemon cannot read or append is a start refusal by name; a
     historical discrepancy is a status fact and refuses nothing.
+
+    The store declares a chain line it cannot read as a break, so nothing a
+    chain holds should reach here as an exception. Should a stored value
+    still slip past it, the start is refused under the same name, naming the
+    scope and the kind of failure — never a traceback at exit 1 (article 2).
     """
+    current: str | None = None
     try:
         scopes = {
             COMPOSITION_SCOPE,
@@ -758,6 +764,7 @@ def _recover_and_open(
             *journal.scopes_present(),
         }
         for scope in sorted(scopes):
+            current = scope
             journal.recover(scope)
             # This life's epoch opens before its recovery writes, so the grade
             # and the markers recovery appends fall inside a span this life's
@@ -779,6 +786,14 @@ def _recover_and_open(
             "recovery_store_unusable",
             f"{journal.location().root}: {_this_account(settings)} cannot keep the "
             f"recovery journal: {error}",
+        ) from error
+    except (ValueError, KeyError, TypeError, ArithmeticError, RecursionError) as error:
+        # Only the kind is named: the value came out of a stored file and
+        # could say anything.
+        raise StartRefused(
+            "recovery_store_unusable",
+            f"{journal.location().root}: the reconciliation of scope {current!r} met a "
+            f"stored value it cannot read ({type(error).__name__})",
         ) from error
 
 

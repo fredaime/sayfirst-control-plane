@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -200,3 +202,171 @@ def test_a_restart_over_an_unreadable_line_names_it_and_keeps_declaring_it(
     assert f"{_chain(running)}: line {index + 1} " in written, written
     assert f"broken at sequence {damaged}" in written, written
     assert "Traceback" not in written, written
+
+
+# -- what a reader accepts and a later step refuses is a break too ---------------
+
+
+def _documents(running: _Daemon) -> list[dict[str, object]]:
+    """Every line of the chain that still parses as an object, in file order."""
+    found: list[dict[str, object]] = []
+    for line in _chain(running).read_bytes().splitlines():
+        try:
+            document = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(document, dict):
+            found.append(document)
+    return found
+
+
+def _rewrite_line(path: Path, index: int, change: Callable[[bytes], bytes]) -> int:
+    """Rewrite the line at `index` and answer the sequence it held before."""
+    lines = path.read_bytes().splitlines(keepends=True)
+    sequence = _sequence_of(lines[index])
+    body = lines[index].rstrip(b"\n")
+    lines[index] = change(body) + b"\n"
+    path.write_bytes(b"".join(lines))
+    return sequence
+
+
+def _declared(running: _Daemon) -> set[str]:
+    """Every decision a readable gap line names by identity."""
+    named: set[str] = set()
+    for document in _documents(running):
+        body = document.get("body")
+        if document.get("kind") == "gap" and isinstance(body, dict):
+            named.update(str(item) for item in body.get("decision_ids") or ())
+    return named
+
+
+def test_a_killed_life_over_an_unreadable_line_is_still_closed_and_its_losses_named(
+    daemon,  # type: ignore[no-untyped-def]
+) -> None:
+    """C3, C4: the epoch a dead process left open is declared whatever a line elsewhere says.
+
+    Reconciliation's comparison needs the whole chain and is `not_run`; the
+    closure of the dead epoch and the naming of every decision it answered
+    without an effect need only what can be read, and they are made.
+    """
+    running = daemon(ALLOW)
+    first = {_decide(running), _decide(running)}
+    _until(lambda: first <= _recorded(running), lambda: _chain(running).read_bytes())
+    running.stop()
+    _alter_one_byte(_chain(running), 2, "json")
+    running.restart()
+    with ThreadPoolExecutor(16) as pool:
+        answered = set(pool.map(lambda _: _decide(running), range(120)))
+    running.process.kill()  # a dead process: nothing drains, no clean marker
+    running.process.wait(timeout=20)
+    running.stopped = True
+
+    running.restart()
+    _status(running)
+    running.restart()  # converges: a second start declares nothing twice
+
+    documents = _documents(running)
+    unclean = [
+        item
+        for item in documents
+        if item.get("kind") == "recovery"
+        and isinstance(item.get("body"), dict)
+        and item["body"].get("event") == "unclean_stop"
+    ]
+    assert len(unclean) == 1, unclean
+    neither = answered - _recorded(running) - _declared(running)
+    assert neither == set(), (len(neither), len(answered))
+    reconciliations = {
+        item["scope"]: item for item in _status(running)["decision_store"]["reconciliations"]
+    }
+    assert reconciliations["local"]["state"] == "not_run", reconciliations["local"]
+
+
+def test_a_policy_version_no_archive_can_hold_is_a_break_not_a_failed_start(daemon) -> None:  # type: ignore[no-untyped-def]
+    running = daemon(ALLOW)
+    reference = _decide(running)
+    _until(lambda: reference in _recorded(running), lambda: _chain(running).read_bytes())
+    running.stop()
+    lines = _chain(running).read_bytes().splitlines()
+    index = next(number for number, line in enumerate(lines) if b'"kind":"effect"' in line)
+
+    def one_hex_digit(line: bytes) -> bytes:
+        at = line.index(b'"policy_version":"sha256:') + len(b'"policy_version":"sha256:')
+        return line[:at] + b"g" + line[at + 1 :]
+
+    damaged = _rewrite_line(_chain(running), index, one_hex_digit)
+
+    running.restart()  # raises unless the daemon announces its socket
+
+    status, bundle = _ask(
+        running, "GET", "/scopes/local/evidence/export?contract_generation=1&from_sequence=1"
+    )
+    assert status == 200, bundle
+    verdict = bundle["verification"]
+    assert (verdict["condition"], verdict["sequence"]) == ("broken_at", damaged), verdict
+    assert _verdict(running)["condition"] == "broken_at"
+
+
+def test_a_sequence_out_of_order_is_a_break_and_recording_stays_in_order(daemon) -> None:  # type: ignore[no-untyped-def]
+    running = daemon(ALLOW)
+    references = {_decide(running), _decide(running)}
+    _until(lambda: references <= _recorded(running), lambda: _chain(running).read_bytes())
+    lines = _chain(running).read_bytes().splitlines()
+    last = _sequence_of(lines[-1])
+
+    damaged = _rewrite_line(
+        _chain(running),
+        len(lines) - 1,
+        lambda line: line.replace(b'"sequence":%d' % last, b'"sequence":%d' % (last - 2)),
+    )
+    later = {_decide(running), _decide(running)}
+
+    _until(lambda: later <= _recorded(running), lambda: _chain(running).read_bytes()[-2000:])
+    verdict = _verdict(running)
+    assert (verdict["condition"], verdict["sequence"]) == ("broken_at", damaged), verdict
+    written = [int(item["sequence"]) for item in _documents(running)][len(lines) :]
+    assert written and written[0] == damaged + 1, written
+    assert written == sorted(set(written)), written
+
+
+def test_an_instant_outside_the_calendar_is_a_break_not_a_failed_start(daemon) -> None:  # type: ignore[no-untyped-def]
+    running = daemon(ALLOW)
+    reference = _decide(running)
+    _until(lambda: reference in _recorded(running), lambda: _chain(running).read_bytes())
+    running.stop()
+    damaged = _rewrite_line(
+        _chain(running),
+        2,
+        lambda line: re.sub(
+            rb'"recorded_at":"[^"]+"', b'"recorded_at":"0001-01-01T00:00:00+23:59"', line
+        ),
+    )
+
+    running.restart()  # raises unless the daemon announces its socket
+
+    verdict = _verdict(running)
+    assert (verdict["condition"], verdict["sequence"]) == ("broken_at", damaged), verdict
+    after = _decide(running)
+    _until(lambda: after in _recorded(running), lambda: _chain(running).read_bytes()[-2000:])
+
+
+def test_a_tail_longer_than_any_entry_is_a_break_and_recording_goes_on(daemon) -> None:  # type: ignore[no-untyped-def]
+    """Bytes after the last newline that no append could have written are no torn append.
+
+    They are kept, ended by a newline, and declared as a line that is no entry.
+    """
+    running = daemon(ALLOW)
+    reference = _decide(running)
+    _until(lambda: reference in _recorded(running), lambda: _chain(running).read_bytes())
+    position = _sequence_of(_chain(running).read_bytes().splitlines()[-1]) + 1
+    with _chain(running).open("ab") as stream:
+        stream.write(b"\x00" * 524_289)
+
+    later = {_decide(running), _decide(running)}
+
+    _until(lambda: later <= _recorded(running), lambda: _chain(running).read_bytes()[-2000:])
+    assert _status(running)["evidence_emission"]["delivering"] is True
+    verdict = _verdict(running)
+    assert (verdict["condition"], verdict["sequence"]) == ("broken_at", position), verdict
+    running.restart()  # raises unless the daemon announces its socket
+    assert _verdict(running)["condition"] == "broken_at"
