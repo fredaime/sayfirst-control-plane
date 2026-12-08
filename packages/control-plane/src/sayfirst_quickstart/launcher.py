@@ -157,8 +157,9 @@ def starter_policy(account: str) -> str:
 # typing mistake, say, or the file deleted or made unreadable) no question is
 # answered at all: the answer is the problem policy_unavailable, which is not
 # permission. A permission a running program already holds ends too, within
-# about two seconds of the file failing to read, so nothing runs for longer
-# than that on the strength of an older version.
+# about two seconds of the file failing to read, so after that nothing starts
+# on the strength of an older version (an effect already started is not
+# interrupted).
 #
 # A rule answers ONE kind of effect (its capability), in ONE scope, for the
 # accounts it names, with one of three outcomes:

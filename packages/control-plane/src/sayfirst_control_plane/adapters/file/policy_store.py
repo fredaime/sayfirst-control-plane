@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,13 @@ from ...ports.policy_store import (
 )
 
 MAX_POLICY_BYTES = 1_048_576
+
+#: Read-only, and never waiting: a FIFO or a device in place of the file would
+#: hold an ordinary open until a writer came, and with it the sweep that ends
+#: grants and every decision behind it. `O_NONBLOCK` changes nothing for the
+#: regular file that is the only thing accepted as an authority
+#: (`_policy_from`); the open of anything else returns at once and is refused.
+_OPEN_FLAGS = os.O_RDONLY | os.O_NONBLOCK
 
 
 def _read_from(descriptor: int, limit: int) -> bytes:
@@ -80,7 +88,7 @@ class FilePolicyStore:
             finally:
                 os.close(judged)
         try:
-            descriptor = os.open(self.path, os.O_RDONLY)
+            descriptor = os.open(self.path, _OPEN_FLAGS)
         except FileNotFoundError:
             return PolicyUnavailable(
                 "absent",
@@ -96,8 +104,12 @@ class FilePolicyStore:
     def _policy_from(self, descriptor: int) -> LoadedPolicy | PolicyUnavailable:
         """The policy of the file `descriptor` names, if the name still reaches it."""
         try:
-            raw = _read_from(descriptor, MAX_POLICY_BYTES + 1)
             opened = os.fstat(descriptor)
+            if not stat.S_ISREG(opened.st_mode):
+                return PolicyUnavailable(
+                    "unreadable", f"policy file {self.path} is not a regular file"
+                )
+            raw = _read_from(descriptor, MAX_POLICY_BYTES + 1)
             named = os.stat(self.path)
         except FileNotFoundError:
             return PolicyUnavailable(
@@ -201,7 +213,7 @@ class FilePolicyStore:
         already says about an absent, looping or unreadable name.
         """
         try:
-            return os.open(self.path, os.O_RDONLY)
+            return os.open(self.path, _OPEN_FLAGS)
         except OSError:
             return None
 

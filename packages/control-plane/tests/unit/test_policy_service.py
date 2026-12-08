@@ -13,6 +13,7 @@ from sayfirst_control_plane.application.events import MemoryEvents
 from sayfirst_control_plane.application.policy import PolicyService, PolicyStartRefused
 from sayfirst_control_plane.ports.policy_projection import ProjectedPolicy
 from sayfirst_control_plane.ports.policy_store import (
+    PolicyUnavailable,
     ProtectionExpectation,
     ProtectionState,
     ProtectionVerdict,
@@ -345,3 +346,33 @@ def test_a_provider_that_names_no_kind_is_not_reported_as_the_shipped_one(tmp_pa
     )
     service.start(ProtectionExpectation.per_user(os.getuid()))
     assert service.status().projection.kind != MemoryPolicyProjection.KIND
+
+
+def test_an_authority_that_raises_is_unavailable_and_ends_what_was_granted(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Articles 2 and 10: whatever a load raises is a policy that did not load.
+
+    A store is a port, and a defect behind it is still no policy: the decision
+    path answers `policy_unavailable` rather than a 500, and the listeners that
+    end grants are told, on the reload age as on a decision's own load.
+    """
+    path = tmp_path / "policy.toml"
+    path.write_bytes(_policy("allow"))
+    clock = Clock()
+    service, events = _service(path, clock)
+    service.start(ProtectionExpectation.per_user(os.getuid()))
+    told: list[str] = []
+    service.on_unavailable(told.append)
+    current = service.current_version
+
+    def raising() -> object:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    service.store.load = raising  # type: ignore[method-assign]
+    answered = service.load_for_decision()
+    assert isinstance(answered, PolicyUnavailable)
+    assert answered.reason == "unreadable"
+    clock.now += timedelta(seconds=2)
+    assert service.reload_if_due()
+    assert told == [current, current]
+    assert service.current_version == current
+    assert len(events.of_kind("policy.reload_failed")) == 1

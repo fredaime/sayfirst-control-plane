@@ -78,6 +78,19 @@ class GrantConnection:
         if self.live:
             self._lost(self, "peer_wrote_on_the_stream")
 
+    def sweep_failed(self) -> None:
+        """End this grant because the daemon can no longer sweep the connection holding it.
+
+        The sweep is what ends a grant on a version change, on a policy that
+        does not load and at expiry; a daemon whose sweep raises can tell none
+        of those, so the grant is not left live on its word (fail closed). No
+        published reason says this, so none is written: the connection is
+        closed, which a boundary reads as a lost connection and a void grant,
+        and the daemon's record names the reason it actually had.
+        """
+        if self.live:
+            self._lost(self, "sweep_failed")
+
     def reached_its_lifetime(self) -> None:
         """End this grant because the lifetime it was issued with has run out.
 

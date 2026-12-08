@@ -522,14 +522,22 @@ each wake of the surface's watch over an issuing connection, so a boundary
 holding a grant is signalled within that interval rather than at the time it
 next asks. A connection holding no grant is watched by nothing and learns at
 its next request; no timer scans for one. A load failure — the file absent,
-unreadable, not TOML, or refused by the loader — is a retryable problem
+unreadable, not a regular file (a FIFO or a device is refused without waiting
+on it), not TOML, a TOML document the reader raises on (an integer past 4300
+digits, nesting too deep, a key of more than 1000 parts), refused by the
+loader, or any exception the store raises — is a retryable problem
 (`policy_unavailable`) for every decision asked while it lasts, and it leaves
 no version current: every live grant is ended on its own connection by the
 same sweep, under the published reason `policy_version_changed` and naming the
 last version that loaded, because the signal publishes no other reason that is
 true and requires a version. So a grant outlives a policy that stopped loading
 by at most the reload interval (2 seconds as the daemon composes it) plus one
-wake of the watch (0.2 seconds), not by its lifetime. The last successful load
+wake of the watch (0.2 seconds), not by its lifetime. That bound assumes a read
+of the file returns: a policy on a file system that stops answering (a hard
+network mount that hangs, say) blocks the read, and neither the bound nor the
+answer to a decision holds until it returns. A sweep that raises on a held
+connection ends its grant and closes the connection rather than continuing to
+hold it. The last successful load
 is kept only to be named and compared against; nothing is decided from it. The
 memory and optional SQLite views are rebuildable projections: either can be
 cleared and rebuilt entirely from a successful file load, and neither is an

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
+import stat
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -738,32 +740,102 @@ def test_a_policy_deleted_then_unreadable_under_a_live_grant_ends_it_within_the_
         boundary.close()
 
 
-@pytest.mark.parametrize(
-    "broken",
-    [
-        pytest.param(b"format = 1\n[[rule]\n", id="invalid_toml"),
-        pytest.param(
-            (
-                b'format = 1\n[revision]\nreason = "refused"\n[[rule]]\n'
-                b'id = "r"\ncapability = "example.effect"\nscope = "local"\n'
-                b'principals = ["user:alice"]\noutcome = "allow"\nreason = "x"\n'
-                b"review_deadline_seconds = 600\n"
-            ),
-            id="refused_by_the_loader",
+def _write(content: bytes):  # type: ignore[no-untyped-def]
+    return lambda path: path.write_bytes(content)
+
+
+def _fifo(path) -> None:  # type: ignore[no-untyped-def]
+    path.unlink()
+    os.mkfifo(path, 0o600)
+
+
+#: Each a policy the daemon cannot load. The first two are refused by the
+#: loader as values; the next three make the TOML reader raise rather than
+#: return (a `ValueError` past 4300 digits, a `RecursionError` for deep arrays
+#: and for a key of more than 1000 parts); the last is a name an `open` for
+#: reading would block on.
+_BREAKAGES = [
+    pytest.param(_write(b"format = 1\n[[rule]\n"), id="invalid_toml"),
+    pytest.param(
+        _write(
+            b'format = 1\n[revision]\nreason = "refused"\n[[rule]]\n'
+            b'id = "r"\ncapability = "example.effect"\nscope = "local"\n'
+            b'principals = ["user:alice"]\noutcome = "allow"\nreason = "x"\n'
+            b"review_deadline_seconds = 600\n"
         ),
-    ],
-)
-def test_a_policy_the_loader_refuses_under_a_live_grant_ends_it(
+        id="refused_by_the_loader",
+    ),
+    pytest.param(_write(b"format = 1\nx = " + b"9" * 4301 + b"\n"), id="integer_of_4301_digits"),
+    pytest.param(
+        _write(b"format = 1\nx = " + b"[" * 600 + b"]" * 600 + b"\n"), id="arrays_nested_600_deep"
+    ),
+    pytest.param(_write(b"format = 1\nx" + b".x" * 1000 + b" = 1\n"), id="key_of_1001_parts"),
+    pytest.param(_fifo, id="a_fifo_in_place_of_the_file"),
+]
+
+
+@pytest.mark.parametrize("breakage", _BREAKAGES)
+def test_a_policy_the_daemon_cannot_load_under_a_live_grant_ends_it(
     composed,  # type: ignore[no-untyped-def]
-    broken: bytes,
+    breakage,  # type: ignore[no-untyped-def]
 ) -> None:
-    """The same ending for a file that reads but is no policy: no version is current."""
+    """The same ending for every way a policy fails to load: no version is current.
+
+    Whether the loader returns a refusal or the reader raises, and whether the
+    name reaches a file or something an open would wait on, the grant ends
+    within the bound and the next ask is a could-not-ask, never a 500.
+    """
     session = composed(rules=[("allow", "example.effect")])
     boundary, frames, decision = _hold_a_grant(session)
     try:
-        session.policy_path.write_bytes(broken)
+        breakage(session.policy_path)
         signal, elapsed = _ended_within(boundary, frames, _UNAVAILABLE_BOUND_SECONDS)
+        _assert_unavailable_ends_the_grant(session, decision, signal)
+        assert elapsed < _UNAVAILABLE_BOUND_SECONDS
     finally:
         boundary.close()
-    _assert_unavailable_ends_the_grant(session, decision, signal)
-    assert elapsed < _UNAVAILABLE_BOUND_SECONDS
+        if stat.S_ISFIFO(os.lstat(session.policy_path).st_mode):
+            # A reader stuck in `open` on the FIFO (the defect this case is
+            # about) is let go, so the daemon can stop.
+            with contextlib.suppress(OSError):
+                os.close(os.open(session.policy_path, os.O_WRONLY | os.O_NONBLOCK))
+
+
+def test_a_sweep_that_fails_on_a_held_connection_ends_the_hold(
+    composed,  # type: ignore[no-untyped-def]
+    monkeypatch,  # type: ignore[no-untyped-def]
+) -> None:
+    """Fail closed: a held grant the daemon can no longer sweep is not left live.
+
+    The sweep is what would end it on a version change or a policy that does
+    not load, so a sweep that raises is a daemon that can no longer tell. The
+    grant is released and its connection closed — the boundary reads a lost
+    connection, which voids the grant — rather than heartbeated for the rest
+    of its lifetime.
+    """
+    session = composed(rules=[("allow", "example.effect")])
+    boundary, frames, _ = _hold_a_grant(session)
+
+    def broken_sweep(now=None):  # type: ignore[no-untyped-def]
+        raise RuntimeError("a defect of the daemon")
+
+    monkeypatch.setattr(session.services.decisions, "sweep", broken_sweep)
+    started = time.monotonic()
+    boundary.settimeout(0.1)
+    try:
+        while True:
+            elapsed = time.monotonic() - started
+            assert elapsed < _UNAVAILABLE_BOUND_SECONDS, (
+                f"the hold continued {elapsed:.1f} s after its sweep failed"
+            )
+            try:
+                chunk = boundary.recv(65536)
+            except TimeoutError:
+                continue
+            if not chunk:
+                break
+            frames += chunk
+    finally:
+        boundary.close()
+    assert b"event: heartbeat" not in frames
+    assert session.services.decisions.grants.connection_count == 0

@@ -245,7 +245,16 @@ class PolicyService:
         life and re-reads it for every ask, so the answer is copied here — once,
         rules and all — and it is the copy that is kept.
         """
-        answer = self.store.load()
+        try:
+            answer = self.store.load()
+        except Exception as error:
+            # A store is a port (article 8), and whatever it raises is a load
+            # that produced no policy: unavailable, never a defect that skips
+            # the ending of grants or answers a decision with a 500.
+            return PolicyUnavailable(
+                "unreadable",
+                f"the policy authority raised {type(error).__name__}: {error}",
+            )
         try:
             if isinstance(answer, PolicyUnavailable):
                 return core_owned(PolicyUnavailable, answer, message=str)
