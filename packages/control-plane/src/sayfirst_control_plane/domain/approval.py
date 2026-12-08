@@ -46,6 +46,13 @@ TERMINAL: frozenset[ApprovalState] = frozenset(
 #: The states a person's act produced, and which therefore carry that person.
 ACTED: frozenset[ApprovalState] = frozenset({ApprovalState.APPROVED, ApprovalState.REJECTED})
 
+#: What a question that pinned no arguments digest spells for its digest. Every
+#: member of a `Question` must be there, and an absent digest is one question,
+#: so the absence is written as a value no digest can take — the published
+#: grammar is `sha256:` and sixty-four hexadecimal characters. A reader is told
+#: the absence (`null`, as the suspended decision records it), never this value.
+NO_ARGUMENTS_DIGEST = "-"
+
 
 @dataclass(frozen=True)
 class Question:
@@ -67,6 +74,33 @@ class Question:
             value = getattr(self, member)
             if not isinstance(value, str) or not value:
                 raise ValueError(f"an approval question needs a non-empty {member}")
+
+
+@dataclass(frozen=True)
+class Requester:
+    """The principal whose ask was suspended, as the suspended decision records it.
+
+    The shape is the decision record's own `principal` — kind, uid and name —
+    so a reader holds one spelling of who asked, whichever record it reads. It
+    is established from the connection of the ask that opened the wait, the
+    same value the core writes into that decision, and never from the act
+    that resolves it (articles 3 and 6).
+    """
+
+    kind: str
+    uid: int
+    name: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, str) or not self.kind:
+            raise ValueError("a requester needs a non-empty kind")
+        if not isinstance(self.name, str) or not self.name:
+            raise ValueError("a requester needs a non-empty name")
+        if isinstance(self.uid, bool) or not isinstance(self.uid, int) or self.uid < 0:
+            raise ValueError("a requester's uid is a non-negative integer")
+
+    def to_document(self) -> dict[str, object]:
+        return {"kind": self.kind, "uid": self.uid, "name": self.name}
 
 
 @dataclass(frozen=True)
@@ -107,6 +141,14 @@ class Approval:
     #: second ask with a wait still being opened published a reference to a wait
     #: the first ask then abandoned, behind a decision that stayed committed.
     published: bool = False
+    #: Who asked, as the suspended decision records it. `None` only on a record
+    #: built without one — the core opens every wait with it — and then the
+    #: document names nobody rather than somebody it does not hold (article 2),
+    #: and names no arguments digest either: the two are rendered together.
+    requester: Requester | None = None
+    #: The rule that suspended the ask this wait answers, as the suspended
+    #: decision records it. Same rule as `requester` for its absence.
+    rule_id: str | None = None
 
     def __post_init__(self) -> None:
         for member in ("requested_at", "deadline"):
@@ -135,6 +177,25 @@ class Approval:
                 "it is spent, so a record that was spent and never claimed is one no ask made"
             )
         self._hold_the_spend()
+        self._hold_the_requester()
+
+    def _hold_the_requester(self) -> None:
+        """The requester named is the one the question is matched by, and a rule has a name.
+
+        The question is what a re-ask is matched by and the requester is what a
+        person reads; if they could name two principals, a person would approve
+        one principal's effect and another's would be answered by it.
+        """
+        requester = self.requester
+        if requester is not None and (
+            f"user:{requester.name}" != self.question.principal_reference
+        ):
+            raise ValueError(
+                "an approval's requester is the principal its question names: "
+                f"{requester.name!r} against {self.question.principal_reference!r}"
+            )
+        if self.rule_id is not None and (not isinstance(self.rule_id, str) or not self.rule_id):
+            raise ValueError("an approval's rule_id, where it has one, is a non-empty string")
 
     def _hold_the_spend(self) -> None:
         """`consumed_at` is there exactly when the execution was taken, and never before the act.
@@ -225,6 +286,12 @@ class Approval:
     def capability(self) -> str:
         return self.question.capability
 
+    @property
+    def arguments_digest(self) -> str | None:
+        """The digest the suspended ask pinned, or `None` where it pinned none."""
+        digest = self.question.arguments_digest
+        return None if digest == NO_ARGUMENTS_DIGEST else digest
+
     def state_at(self, now: datetime) -> ApprovalState:
         """PENDING past the deadline reads as EXPIRED; every other state is what it is.
 
@@ -248,6 +315,12 @@ class Approval:
         names it, and a wait nobody acted on carries none, so the member is not
         there at all. Whether the document satisfies its schema is the
         contract's question and is asserted in the tests, not here.
+
+        What the wait is *about* is named too, because a person can only answer
+        the effect the document describes (article 12): the requester, the
+        arguments digest and the rule, as the suspended decision recorded them
+        and under the members it records them under, so two waits on one
+        capability read as the two effects they are.
         """
         if contract_generation < 1:
             raise ValueError("contract generation must be positive")
@@ -268,6 +341,19 @@ class Approval:
             "resolved_at": None if resolved_at is None else _instant(resolved_at),
             "resolution_reason": self.resolution_reason,
         }
+        if self.requester is not None:
+            # Additive within generation 1 (article 13), each with the type the
+            # decision record publishes for it, and named together because they
+            # are that decision's facts: a record built without them names none
+            # of them. The digest is `null` where the ask pinned none, which is
+            # what that decision says too.
+            document["principal"] = self.requester.to_document()
+            document["arguments_digest"] = self.arguments_digest
+        if self.rule_id is not None:
+            # Absent rather than null where this record holds none: a null rule
+            # in the decision record means « no rule decided », and every
+            # suspension names the rule that suspended it.
+            document["rule_id"] = self.rule_id
         if state in ACTED and self.person is not None:
             # Additive within generation 1 (article 13): a reader that does not
             # know it keeps it, and it is ABSENT rather than null where nobody
