@@ -153,3 +153,108 @@ class TwoFacedText(str):
 
     def read_more_than_once(self) -> dict[str, int]:
         return {}
+
+
+# ---------------------------------------------------------------------------
+# A request whose effect entry cannot be written, and the faults after the answer.
+#
+# Article 10: every decision the daemon answers is on its scope's chain, or the
+# chain declares that it is not. These helpers build the inputs and the faults
+# that separate the two records, and the reading that tells whether they agree.
+# ---------------------------------------------------------------------------
+
+#: A published-shape digest with one more character than the published pattern
+#: allows. ECMA-262's `$`, which JSON Schema's `pattern` is, does not match
+#: before a final line feed; Python's `re.search` `$` does.
+DIGEST_WITH_A_TRAILING_LINE_FEED = "sha256:" + "0" * 64 + "\n"
+
+
+def read_patterns_as_python_does(monkeypatch: Any) -> None:
+    """Reopen the divergence: the request checker reads `$` the way `re.search` does.
+
+    The daemon's request checker and the evidence chain's own validation are two
+    readers of one value. This puts the first back to the reading it once had,
+    so a case can drive a request the chain refuses past the request checker and
+    hold what the daemon does next. `raising=False`, because a tree that still
+    reads patterns that way has no seam to put back.
+    """
+    import re
+
+    from sayfirst_control_plane.domain import published_schema
+
+    monkeypatch.setattr(
+        published_schema,
+        "_matches_pattern",
+        lambda pattern, value: re.search(pattern, value) is not None,
+        raising=False,
+    )
+
+
+def refuse_effect_units(monkeypatch: Any, emitter: Any) -> list[str]:
+    """Make the evidence pipeline raise on every unit that carries an effect.
+
+    The fault lands after the answer has gone out, where an exception used to
+    be logged and dropped. Units without an effect — a gap, a grade — pass, so
+    whatever the daemon declares about the loss can still reach the chain. The
+    returned list names the decisions whose effect was refused.
+    """
+    refused: list[str] = []
+    honest = emitter._submit
+
+    def submit(records: tuple[Any, ...]) -> bool:
+        effects = [record for record in records if record.kind == "effect"]
+        if effects:
+            refused.extend(str(record.body["decision_id"]) for record in effects)
+            raise RuntimeError("the evidence pipeline refused this unit")
+        return honest(records)
+
+    monkeypatch.setattr(emitter, "_submit", submit)
+    return refused
+
+
+def decisions_off_the_chain(decisions: Any, entries: Any, scope: str) -> list[str]:
+    """The decisions the authority holds that the chain neither records nor declares lost.
+
+    An effect pairs with its decision by identity, and a gap that names
+    decisions names them by identity (C4). A decision in neither is a decision
+    the chain says nothing about, which is what article 10 forbids.
+    """
+    on_chain: set[str] = set()
+    for entry in entries:
+        body = entry["body"] if isinstance(entry, dict) else entry.body
+        kind = entry["kind"] if isinstance(entry, dict) else entry.kind
+        if kind == "effect":
+            on_chain.add(str(body["decision_id"]))
+        elif kind == "gap":
+            on_chain.update(str(item) for item in body.get("decision_ids") or ())
+    return sorted(
+        envelope.decision.decision_ref
+        for envelope in decisions.scan(scope)
+        if envelope.decision.decision_ref not in on_chain
+    )
+
+
+def answers_find_the_peer_gone(monkeypatch: Any) -> None:
+    """Make every decision answer fail to be written, as on a peer that went away.
+
+    The decision has been taken and committed by the time its answer is
+    written; a peer that closed before reading it is a write that fails there.
+    A refusal is still written, so only the answer to a decision is lost.
+    """
+    from sayfirst_control_plane.adapters.api import decision_routes
+
+    honest_document = decision_routes._SignalWriter.document
+    honest_event = decision_routes._SignalWriter.event
+
+    def document(self: Any, document: object, *, status: int = 200) -> None:
+        if isinstance(document, dict) and "decision_ref" in document:
+            raise BrokenPipeError("the peer went away before its answer was written")
+        honest_document(self, document, status=status)
+
+    def event(self: Any, name: str, document: object) -> None:
+        if name == "decision":
+            raise BrokenPipeError("the peer went away before its answer was written")
+        honest_event(self, name, document)
+
+    monkeypatch.setattr(decision_routes._SignalWriter, "document", document)
+    monkeypatch.setattr(decision_routes._SignalWriter, "event", event)

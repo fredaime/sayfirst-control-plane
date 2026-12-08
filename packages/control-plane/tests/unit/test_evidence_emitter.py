@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from threading import Event
 from time import sleep
 
+import pytest
 from sayfirst_control_plane.adapters.memory.evidence_store import InMemoryEvidenceStore
 from sayfirst_control_plane.application.evidence_emitter import (
     EffectDecision,
@@ -14,6 +15,7 @@ from sayfirst_control_plane.application.evidence_emitter import (
 from sayfirst_control_plane.domain.evidence_chain import EvidenceRecord, Principal
 from sayfirst_control_plane.domain.integrity_grade import CallerAccess
 from sayfirst_control_plane.plugins.interfaces import Redaction
+from sayfirst_control_plane.ports.decision_store import DecisionPosition
 
 
 class Clock:
@@ -387,3 +389,114 @@ def test_capture_redaction_does_not_change_copied_decision_identity() -> None:
     assert effect.body["correlation_source"] == "boundary_supplied"
     assert effect.body["principal_references"] == ["group:ops", "user:alice"]
     assert effect.body["decision_id"] == decided.decision_id
+
+
+def _connection() -> EvidenceConnection:
+    return EvidenceConnection("connection-1", CallerAccess(1000, frozenset()))
+
+
+def _recorded_decision(clock: Clock, **members: object) -> EffectDecision:
+    return EffectDecision(
+        "decision-1",
+        "allow",
+        clock.now(),
+        "policy-1",
+        reason="policy_allows",
+        rule_id="rule-0",
+        arguments_digest=members.get("arguments_digest", "sha256:" + "0" * 64),  # type: ignore[arg-type]
+        principal_references=("user:example",),
+        evaluation_recipe="sayfirst/policy-evaluation/v1",
+        position=members.get("position", DecisionPosition("store-1", 1)),  # type: ignore[arg-type]
+    )
+
+
+def test_an_entry_the_chain_refuses_is_refused_while_it_is_built_and_moves_no_grade() -> None:
+    """Article 10: the refusal happens before the answer, and leaves the grade state as it was."""
+    clock = Clock()
+    store = InMemoryEvidenceStore()
+    emitter = EvidenceEmitter(store, clock=clock)
+    refused = _recorded_decision(clock, arguments_digest="sha256:" + "0" * 64 + "\n")
+    for build in (emitter.check_effect, emitter.prepare_effect):
+        with pytest.raises(ValueError, match="arguments_digest"):
+            build(
+                scope="local",
+                connection=_connection(),
+                principal=Principal("user", "example"),
+                capability="example.effect",
+                decision=refused,
+            )
+    # The position is the one member the authority has not assigned at check time.
+    emitter.check_effect(
+        scope="local",
+        connection=_connection(),
+        principal=Principal("user", "example"),
+        capability="example.effect",
+        decision=_recorded_decision(clock, position=None),
+    )
+    prepared = emitter.prepare_effect(
+        scope="local",
+        connection=_connection(),
+        principal=Principal("user", "example"),
+        capability="example.effect",
+        decision=_recorded_decision(clock),
+    )
+    assert [item.kind for item in prepared.records] == ["grade", "effect"]
+    assert emitter.submit_effect(prepared) is True
+    assert emitter.flush("local", timeout=2)
+    emitter.close()
+    assert [entry.kind for entry in store.read_range("local", from_sequence=1)] == [
+        "grade",
+        "effect",
+    ]
+
+
+def test_a_decision_declared_unrecorded_is_named_on_the_chain_and_held_until_then() -> None:
+    """Article 10, C4: the gap recovery writes, by identity and position; held, not delivering."""
+    clock = Clock()
+    store = StallingStore()
+    emitter = EvidenceEmitter(store, clock=clock)
+    decided_at = clock.now()
+
+    emitter.declare_unrecorded(
+        "local",
+        decision_id="decision-1",
+        decided_at=decided_at,
+        position=DecisionPosition("store-1", 7),
+    )
+    assert store.started.wait(timeout=1)
+    held = emitter.emission_status
+    assert held["delivering"] is False
+    assert held["undelivered_records"] >= 1
+    assert held["scopes_undelivered"] == ["local"]
+    store.release.set()
+    assert emitter.flush("local", timeout=2)
+    assert emitter.emission_status["delivering"] is True
+    emitter.close()
+
+    (gap,) = [entry for entry in store.read_range("local", from_sequence=1) if entry.kind == "gap"]
+    assert gap.connection_id == "daemon"
+    assert gap.body["reason"] == "unflushed"
+    assert gap.body["accounting"] == "decision"
+    assert gap.body["count"] == 1
+    assert gap.body["kinds"] == {"effect": 1}
+    assert gap.body["decision_ids"] == ["decision-1"]
+    assert gap.body["decision_positions"] == [{"store_id": "store-1", "position": 7}]
+
+
+def test_a_declaration_that_cannot_name_the_decision_is_still_a_declared_loss() -> None:
+    """Article 10: without a position the loss is counted, never dropped."""
+    clock = Clock()
+    store = InMemoryEvidenceStore()
+    emitter = EvidenceEmitter(store, clock=clock)
+
+    emitter.declare_unrecorded(
+        "local", decision_id="decision-1", decided_at=clock.now(), position=None
+    )
+    assert emitter.emission_status["delivering"] is False
+    assert emitter.emission_status["undelivered_records"] == 1
+    assert emitter.flush("local", timeout=2)
+    emitter.close()
+
+    (gap,) = [entry for entry in store.read_range("local", from_sequence=1) if entry.kind == "gap"]
+    assert gap.body["reason"] == "dropped"
+    assert gap.body["kinds"] == {"effect": 1}

@@ -7,7 +7,7 @@ import base64
 import os
 from collections import Counter, deque
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Condition, Lock, Thread
@@ -100,6 +100,31 @@ class EffectDecision:
     principal_references: tuple[str, ...] | None = None
     evaluation_recipe: str | None = None
     position: DecisionPosition | None = None
+
+
+#: The one member of an effect body the decision authority assigns, standing in
+#: while the entry is checked before the append that assigns it. It has the
+#: published shape, so the check holds every other member as it will be written.
+_POSITION_NOT_YET_ASSIGNED: Final = DecisionPosition("not-yet-assigned", 1)
+
+
+@dataclass(frozen=True)
+class PreparedEffect:
+    """An effect entry built, and so validated, before the answer it records leaves.
+
+    Article 10: a decision answered is a decision on its chain, or one the chain
+    declares missing. Building the entry is where the chain's own rules refuse
+    a body, so it happens while the ask can still be answered as a decision
+    that could not be recorded; handing it to the pipeline is what happens
+    after. The decision's identity and position travel with it, so a failure
+    of that second step can still name the decision it lost (C4).
+    """
+
+    scope: str
+    records: tuple[EvidenceRecord, ...]
+    decision_id: str
+    decided_at: datetime
+    position: DecisionPosition | None
 
 
 @dataclass(frozen=True)
@@ -309,7 +334,147 @@ class EvidenceEmitter:
         decision: EffectDecision,
         payload: bytes | None = None,
     ) -> bool:
+        """Build one effect entry and hand it to the pipeline, in one step."""
+        return self.submit_effect(
+            self.prepare_effect(
+                scope=scope,
+                connection=connection,
+                principal=principal,
+                capability=capability,
+                decision=decision,
+                payload=payload,
+            )
+        )
+
+    def check_effect(
+        self,
+        *,
+        scope: str | None,
+        connection: EvidenceConnection,
+        principal: Principal,
+        capability: str,
+        decision: EffectDecision,
+    ) -> None:
+        """Raise if the chain would refuse this decision's effect entry; keep nothing.
+
+        Asked before the decision is appended, so a body the chain refuses is
+        refused while nothing is committed. The position is the one member the
+        authority has not assigned yet, so a placeholder of its published shape
+        stands in for it; `prepare_effect` builds the entry again with the
+        position the append returned. No grade is evaluated and no payload is
+        redacted here: both belong to the entry that is written.
+        """
+        if decision.position is None and decision.evaluation_recipe is not None:
+            decision = replace(decision, position=_POSITION_NOT_YET_ASSIGNED)
+        _check(
+            scope or "local",
+            connection.connection_id,
+            principal,
+            self._effect_body(capability, decision),
+        )
+
+    def prepare_effect(
+        self,
+        *,
+        scope: str | None,
+        connection: EvidenceConnection,
+        principal: Principal,
+        capability: str,
+        decision: EffectDecision,
+        payload: bytes | None = None,
+    ) -> PreparedEffect:
+        """The effect entry, and the grade due before it, built but not yet handed over.
+
+        The body is checked before the grade is evaluated: evaluating one moves
+        the grade this connection last recorded, and a grade moved for an entry
+        that is then refused would keep the next one off the chain.
+        """
         actual_scope = scope or "local"
+        body = self._effect_body(capability, decision)
+        rule = self._capture_policy.for_capability(capability)
+        if rule is not None and payload is not None:
+            body["capture"] = self._capture(actual_scope, capability, payload, rule)
+        _check(actual_scope, connection.connection_id, principal, body)
+        grade = self._grade_record_if_needed(
+            actual_scope, connection.connection_id, connection.access, principal
+        )
+        effect = EvidenceRecord(
+            actual_scope,
+            "effect",
+            self._aware_now(),
+            connection.connection_id,
+            principal,
+            body,
+        )
+        return PreparedEffect(
+            actual_scope,
+            (grade, effect) if grade is not None else (effect,),
+            decision.decision_id,
+            decision.decided_at,
+            decision.position,
+        )
+
+    def submit_effect(self, prepared: PreparedEffect) -> bool:
+        """Hand a prepared effect to the pipeline; `False` as `emit` says it."""
+        return self._submit(prepared.records)
+
+    def declare_unrecorded(
+        self,
+        scope: str | None,
+        *,
+        decision_id: str,
+        decided_at: datetime,
+        position: DecisionPosition | None,
+    ) -> None:
+        """Declare on the chain that one committed decision has no effect entry (C4).
+
+        The gap recovery writes for the decisions an unclean stop lost, written
+        here for one decision this process answered and could not record:
+        `unflushed`, accounted by decision, naming it by identity and position.
+        Until it reaches the store the pipeline says it is not delivering, so
+        the status does not report a pipeline that has delivered everything.
+
+        It never raises. If the named gap cannot be built or queued, the loss is
+        counted as one effect in the gap the pipeline already writes for what it
+        dropped — a declaration without the identity, never none (article 10).
+        """
+        actual_scope = scope or "local"
+        try:
+            if position is None:
+                raise ValueError("a decision without a position cannot be named by one")
+            gap = EvidenceRecord(
+                actual_scope,
+                "gap",
+                self._aware_now(),
+                DAEMON_CONNECTION,
+                self._daemon_principal,
+                {
+                    "reason": "unflushed",
+                    "count": 1,
+                    "first_at": _instant(decided_at),
+                    "last_at": _instant(decided_at),
+                    "kinds": {"effect": 1},
+                    "decision_ids": [decision_id],
+                    "decision_positions": [
+                        {"store_id": position.store_id, "position": position.position}
+                    ],
+                    "accounting": "decision",
+                    "recording_epoch": self.recording_epoch,
+                },
+            )
+            grade = self.daemon_grade_record(actual_scope)
+            with self._condition:
+                self._delivering = False
+            self._submit((grade, gap) if grade is not None else (gap,))
+        except Exception:
+            with self._condition:
+                self._delivering = False
+                # The entry would have been recorded now; the loss is dated so.
+                self._count_loss(actual_scope, (_Loss("effect", self._aware_now()),))
+                self._condition.notify_all()
+
+    def _effect_body(self, capability: str, decision: EffectDecision) -> dict[str, object]:
+        """The body of one effect entry, as the decision's own facts say it."""
         body: dict[str, object] = {
             "capability": capability,
             "decision_id": decision.decision_id,
@@ -342,21 +507,7 @@ class EvidenceEmitter:
                     ),
                 }
             )
-        rule = self._capture_policy.for_capability(capability)
-        if rule is not None and payload is not None:
-            body["capture"] = self._capture(actual_scope, capability, payload, rule)
-        grade = self._grade_record_if_needed(
-            actual_scope, connection.connection_id, connection.access, principal
-        )
-        effect = EvidenceRecord(
-            actual_scope,
-            "effect",
-            self._aware_now(),
-            connection.connection_id,
-            principal,
-            body,
-        )
-        return self._submit((grade, effect) if grade is not None else (effect,))
+        return body
 
     def evaluation_for(
         self,
@@ -758,6 +909,16 @@ class EvidenceEmitter:
     def _aware_now(self) -> datetime:
         """The core's own instant, so a recorded time is the time that was read."""
         return core_owned_instant(self._clock.now())
+
+
+def _check(scope: str, connection_id: str, principal: Principal, body: dict[str, object]) -> None:
+    """Build an effect entry the chain's own rules judge, and keep nothing of it.
+
+    The instant is the one member nothing in the body depends on and the only
+    one this would read from the clock, so it is not read from the clock: a
+    check is not an event, and the entry that is written takes its own.
+    """
+    EvidenceRecord(scope, "effect", datetime.now(UTC), connection_id, principal, body)
 
 
 def _paths(location: StoreLocation):  # type: ignore[no-untyped-def]

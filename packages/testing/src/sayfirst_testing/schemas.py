@@ -8,12 +8,69 @@ this kit, never a dependency of the contract.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from functools import cache
 from typing import Any
 
 from sayfirst_contract.artifacts import DOMAIN_SCHEMAS, domain_schema
+
+
+def ecma_pattern(pattern: str) -> str:
+    """`pattern` as Python reads an ECMA-262 pattern: each end-of-input `$` spelled `\\Z`.
+
+    JSON Schema's `pattern` is an ECMA-262 regular expression. Without the
+    multiline flag its `$` matches at the end of the input only, where Python's
+    also matches before a final line feed, so `jsonschema` — which hands the
+    pattern to `re.search` as written — accepts `"sha256:…\\n"` against
+    `^sha256:[0-9a-f]{64}$` where the published schema refuses it. A `$`
+    escaped, or inside a character class, is a literal in both and is kept.
+    """
+    spelled: list[str] = []
+    in_class = False
+    index = 0
+    while index < len(pattern):
+        character = pattern[index]
+        if character == "\\":
+            spelled.append(pattern[index : index + 2])
+            index += 2
+            continue
+        if in_class:
+            in_class = character != "]"
+        elif character == "[":
+            in_class = True
+        elif character == "$":
+            spelled.append("\\Z")
+            index += 1
+            continue
+        spelled.append(character)
+        index += 1
+    return "".join(spelled)
+
+
+@cache
+def published_validator_class() -> Any:
+    """The 2020-12 validator, with `pattern` read as ECMA-262 reads it.
+
+    Every reader in this kit judges a document by the published schema, and the
+    published schema's patterns are ECMA-262's. A reference that read them the
+    way Python does would agree with a checker that made the same mistake, and
+    a differential between the two would never see it.
+    """
+    import jsonschema
+    from jsonschema.exceptions import ValidationError
+
+    def pattern(
+        validator: Any, published: str, instance: object, schema: object
+    ) -> Iterator[ValidationError]:
+        del schema
+        if validator.is_type(instance, "string") and not re.search(
+            ecma_pattern(published), str(instance)
+        ):
+            yield ValidationError(f"{instance!r} does not match {published!r}")
+
+    return jsonschema.validators.extend(jsonschema.Draft202012Validator, {"pattern": pattern})
 
 
 @cache
@@ -26,7 +83,6 @@ def _validator(schema_name: str) -> Any:
     The published schemas do not change while a process runs — they are
     packaged artefacts — so one validator answers for all of them.
     """
-    import jsonschema
     from referencing import Registry, Resource
     from referencing.jsonschema import DRAFT202012
 
@@ -35,7 +91,7 @@ def _validator(schema_name: str) -> Any:
         for name in DOMAIN_SCHEMAS
     ]
     registry = Registry().with_resources(resources)
-    return jsonschema.Draft202012Validator(domain_schema(schema_name), registry=registry)
+    return published_validator_class()(domain_schema(schema_name), registry=registry)
 
 
 class ByteBoundExceeded(ValueError):

@@ -706,3 +706,79 @@ def test_a_stop_that_lands_between_the_answer_and_the_registration_still_signals
     assert grants.connection_count == 0
     assert [signal.reason for signal in received] == [GrantEndReason.DAEMON_STOPPING]
     assert received[0].grant_id == answer.grant.grant_id
+
+
+# -- the effect entry is built before the answer leaves (article 10) -----------------
+
+
+class _Evidence:
+    """A `DecisionEvidence` that records what it was asked, and refuses where told."""
+
+    def __init__(self, *, refuse_check: bool = False, refuse_prepare: bool = False) -> None:
+        self.refuse_check = refuse_check
+        self.refuse_prepare = refuse_prepare
+        self.checked: list[str] = []
+        self.prepared: list[tuple[str, object]] = []
+        self.declared: list[tuple[str, object]] = []
+
+    def check(self, decision):  # type: ignore[no-untyped-def]
+        self.checked.append(decision.decision_ref)
+        if self.refuse_check:
+            raise ValueError("effect arguments_digest must be a sha256 digest or null")
+
+    def prepare(self, decision, position):  # type: ignore[no-untyped-def]
+        if self.refuse_prepare:
+            raise ValueError("a decision position names a store and a positive position")
+        self.prepared.append((decision.decision_ref, position))
+        return ("prepared", decision.decision_ref)
+
+    def declare_unrecorded(self, decision, position):  # type: ignore[no-untyped-def]
+        self.declared.append((decision.decision_ref, position))
+
+
+def test_an_entry_the_chain_refuses_refuses_the_ask_before_anything_is_committed(
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    """Article 3, fail closed: no allow, no record, no grant for an entry the chain refuses."""
+    service, _, decisions, grants, events = _service(tmp_path, "allow")
+    evidence = _Evidence(refuse_check=True)
+
+    answer = service.ask(_question(), grant_connection=True, evidence=evidence)
+
+    assert isinstance(answer, DecisionProblem)
+    assert answer.problem.code is ProblemCode.DECISION_STORE_UNAVAILABLE
+    assert "evidence entry" in answer.problem.message
+    assert evidence.checked == ["id-0"]
+    assert evidence.prepared == [] and evidence.declared == []
+    assert decisions.get("local", "id-0") is None
+    assert grants.connection_count == 0
+    assert not events.of_kind("decision.recorded")
+
+
+def test_an_entry_that_cannot_be_built_after_the_append_is_declared_and_not_answered(
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    """Article 10, C4: a committed decision with no entry is named on the chain, not answered."""
+    service, _, decisions, grants, _ = _service(tmp_path, "allow")
+    evidence = _Evidence(refuse_prepare=True)
+
+    answer = service.ask(_question(), grant_connection=True, evidence=evidence)
+
+    assert isinstance(answer, DecisionProblem)
+    assert answer.problem.code is ProblemCode.DECISION_STORE_UNAVAILABLE
+    assert "was not answered" in answer.problem.message
+    assert evidence.declared == [("id-0", decisions.position_of("local", "id-0"))]
+    assert grants.connection_count == 0
+
+
+def test_the_entry_is_built_with_the_committed_position_before_the_answer(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The entry is built once, at the position the authority committed the record at."""
+    service, _, decisions, _, _ = _service(tmp_path, "allow")
+    evidence = _Evidence()
+
+    answer = service.ask(_question(), evidence=evidence)
+
+    assert isinstance(answer, DecisionAnswer)
+    assert evidence.checked == ["id-0"]
+    assert evidence.prepared == [("id-0", decisions.position_of("local", "id-0"))]
+    assert evidence.declared == []

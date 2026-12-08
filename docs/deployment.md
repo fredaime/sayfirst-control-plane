@@ -320,7 +320,14 @@ and the complete published record. A decision is answered only after its
 envelope is written and synced, so a daemon that restarts reads back every
 decision it answered — outcome, reason, rule, arguments digest, correlation
 and who supplied it, the principal references the evaluation read and the
-recipe it was taken under — from this file and never from the chain. A torn
+recipe it was taken under — from this file and never from the chain. Its
+effect entry is built before the answer too: an entry the chain would refuse
+refuses the ask with `decision_store_unavailable` before anything is
+committed, and an entry that cannot be handed to the evidence pipeline once
+the answer has gone out is declared on the chain as an `unflushed` gap naming
+the decision by identity and position — the declaration recovery makes for
+the decisions an unclean stop lost — with the status saying the pipeline is
+not delivering until that gap is written. A torn
 final line, the trace of a process that died mid-append, is quarantined at the
 next start and its byte count noted; a malformed complete line or two records
 of one identity make that scope unavailable for new decisions and for reads

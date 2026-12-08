@@ -28,6 +28,9 @@ def test_every_port_carrying_a_record_carries_a_scope() -> None:
         EvidenceStore.read_range,
         EvidenceStore.latest_sequence,
         EvidenceEmitter.emit_effect,
+        EvidenceEmitter.check_effect,
+        EvidenceEmitter.prepare_effect,
+        EvidenceEmitter.declare_unrecorded,
     )
     for method in explicitly_scoped_methods:
         assert "scope" in inspect.signature(method).parameters, method.__qualname__

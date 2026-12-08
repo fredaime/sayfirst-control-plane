@@ -8,6 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from time import sleep
+from typing import Protocol
 from uuid import uuid4
 
 from sayfirst_contract.decisions import Decision, Outcome, Reason
@@ -106,6 +107,28 @@ class DecisionAnswer:
     #: completed, read from the store's own answer, and copied into the effect
     #: so recovery can pair the decision with its evidence by identity.
     position: DecisionPosition | None = None
+
+
+class DecisionEvidence(Protocol):
+    """How a decision's effect entry is built while its ask can still be refused.
+
+    Article 10: a decision answered is on its chain, or the chain declares it is
+    not. The chain's own rules are where an entry is refused, so the entry is
+    built before the answer leaves and not after it, where a refusal could only
+    be logged. `check` runs before the decision is appended and raises for an
+    entry the chain would refuse; `prepare` builds it with the position the
+    append returned, and the caller that composed this hands what it built to
+    the pipeline whatever becomes of the answer; `declare_unrecorded` names a
+    committed decision on the chain as having no entry, the way recovery names
+    the ones an unclean stop lost (C4), counts it without a name when there is
+    no position to name it by, and never raises.
+    """
+
+    def check(self, decision: Decision) -> None: ...
+
+    def prepare(self, decision: Decision, position: DecisionPosition) -> object: ...
+
+    def declare_unrecorded(self, decision: Decision, position: DecisionPosition | None) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -306,8 +329,15 @@ class DecisionService:
         grant_connection: bool = False,
         signal_writer: Callable[[GrantSignal], None] | None = None,
         deliver: Callable[[DecisionAnswer], None] | None = None,
+        evidence: DecisionEvidence | None = None,
     ) -> DecisionAnswer | DecisionProblem:
         """Decide, record, deliver the answer, and only then register its grant.
+
+        `evidence` builds the decision's effect entry before the answer leaves
+        (article 10). An entry the chain would refuse refuses the ask before
+        anything is committed, as `decision_store_unavailable`: the decision
+        could not be recorded, which is what that code already says of an
+        authority that refused the write (article 3, fail closed).
 
         `deliver` writes the answer on the connection that will carry the
         grant's signals. It runs before the grant is registered, so a version
@@ -481,6 +511,22 @@ class DecisionService:
             if grant is not None:
                 extra["grant_id"] = grant.grant_id
                 decision = replace(decision, extra=extra)
+            if evidence is not None:
+                # Before the first byte of the decision is written: an entry
+                # the chain refuses is a decision this daemon cannot record,
+                # and nothing it cannot record is committed or answered.
+                try:
+                    evidence.check(core_owned_input(Decision, decision, extra=dict))
+                except Exception as error:
+                    if reservation is not None:
+                        reservation.cancel()
+                    return DecisionProblem(
+                        self._problem(
+                            ProblemCode.DECISION_STORE_UNAVAILABLE,
+                            f"the decision could not be recorded: its evidence entry is not one "
+                            f"the chain holds ({error})",
+                        )
+                    )
             try:
                 # The same, on the way out: `decision` is read again after this
                 # call — into the recorded event, and into the answer the caller is
@@ -546,7 +592,12 @@ class DecisionService:
                 # the one an append that cannot say earns, and not the one a
                 # refusal before the first byte earns: failure to read a receipt
                 # does not establish failure to commit, so the execution stays
-                # spent and the reservation goes.
+                # spent and the reservation goes. Committed and without an
+                # entry, it is declared too, with no position to name it by.
+                if evidence is not None:
+                    evidence.declare_unrecorded(
+                        core_owned_input(Decision, decision, extra=dict), None
+                    )
                 self._consume_claimed(decision.scope, consulted)
                 if reservation is not None:
                     reservation.cancel()
@@ -557,6 +608,36 @@ class DecisionService:
                         f"read, so it could not be answered: {error}",
                     )
                 )
+            if evidence is not None:
+                # Copies, as for the append: `decision` and `position` are read
+                # again below, into the answer, and an evidence writer is a
+                # port that could write what it is handed (article 3).
+                try:
+                    evidence.prepare(
+                        core_owned_input(Decision, decision, extra=dict),
+                        core_owned_input(DecisionPosition, position),
+                    )
+                except Exception as error:
+                    # Committed, and its entry could not be built with the
+                    # position the append returned. Not answered — an answer is
+                    # what the entry records — and declared on the chain by
+                    # identity, so the authority holds nothing the chain is
+                    # silent about. The execution stays spent, as for a
+                    # receipt that could not be read.
+                    evidence.declare_unrecorded(
+                        core_owned_input(Decision, decision, extra=dict),
+                        core_owned_input(DecisionPosition, position),
+                    )
+                    self._consume_claimed(decision.scope, consulted)
+                    if reservation is not None:
+                        reservation.cancel()
+                    return DecisionProblem(
+                        self._problem(
+                            ProblemCode.DECISION_STORE_UNAVAILABLE,
+                            f"the decision committed but its evidence entry could not be "
+                            f"built, so it was not answered: {error}",
+                        )
+                    )
             if consulted is not None and consulted.spend:
                 # After the append and only after it. A consumption without a
                 # record is an execution nobody can trace, so the branch that

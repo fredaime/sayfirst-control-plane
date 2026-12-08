@@ -16,7 +16,7 @@ import select
 import socket
 import time
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Final
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -32,7 +32,12 @@ from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATI
 from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
 from sayfirst_contract.whoami import DelegationOutOfBounds
 
-from ..application.evidence_emitter import EffectDecision, EvidenceConnection
+from ..application.evidence_emitter import (
+    EffectDecision,
+    EvidenceConnection,
+    EvidenceEmitter,
+    PreparedEffect,
+)
 from ..application.evidence_reads import (
     EvidenceRangeInvalid,
     EvidenceStoreUnavailable,
@@ -323,6 +328,91 @@ def _problem(code: str, message: str) -> Problem:
     """
     published = ProblemCode(code)
     return Problem(published, message, problem_retryable(published), CONTRACT_GENERATION)
+
+
+def _effect_decision(decision: Any, position: Any) -> EffectDecision:
+    """The facts an effect entry copies, read off the record the authority holds."""
+    extra = decision.extra
+    references = extra.get("principal_references")
+    return EffectDecision(
+        decision_id=decision.decision_ref,
+        outcome=decision.outcome,
+        decided_at=datetime.fromisoformat(decision.decided_at),
+        policy_version=decision.policy_version,
+        # The copied facts of M1, read off the record the service answered
+        # with: the same values the authority holds.
+        reason=decision.reason,
+        rule_id=extra.get("rule_id"),
+        arguments_digest=extra.get("arguments_digest"),
+        correlation=decision.correlation,
+        principal_references=tuple(references) if isinstance(references, list) else (),
+        evaluation_recipe=extra.get("evaluation_recipe"),
+        # The reference of the wait a resumed decision was taken on is
+        # deliberately NOT copied here. `decision_position` pairs this entry
+        # with the decision record by identity, and that record is where
+        # `approval_ref` lives and what the socket's decision read serves;
+        # repeating it in the body would widen the published `evidence-entry`
+        # and the preimage the verifier re-derives, which is a contract change
+        # and not a copy (`docs/deployment.md`, « Who may resolve a suspended
+        # effect »).
+        position=position,
+    )
+
+
+class _EffectEvidence:
+    """One connection's effect entries, built while the ask can still be refused (article 10).
+
+    The decision service calls this around the append: `check` before it, so an
+    entry the chain refuses refuses the ask with nothing committed; `prepare`
+    after it and before the answer is written, with the position the authority
+    returned; and `declare_unrecorded` for a committed decision whose entry
+    could not be built after all.
+    """
+
+    def __init__(
+        self,
+        emitter: EvidenceEmitter,
+        scope: str,
+        connection: EvidenceConnection,
+        principal: ChainPrincipal,
+    ) -> None:
+        self._emitter = emitter
+        self._scope = scope
+        self._connection = connection
+        self._principal = principal
+        #: The entry built for the decision this ask committed, once there is one.
+        self.prepared: PreparedEffect | None = None
+
+    def check(self, decision: Any) -> None:
+        self._emitter.check_effect(
+            scope=self._scope,
+            connection=self._connection,
+            principal=self._principal,
+            capability=decision.capability,
+            decision=_effect_decision(decision, None),
+        )
+
+    def prepare(self, decision: Any, position: Any) -> PreparedEffect:
+        self.prepared = self._emitter.prepare_effect(
+            scope=self._scope,
+            connection=self._connection,
+            principal=self._principal,
+            capability=decision.capability,
+            decision=_effect_decision(decision, position),
+        )
+        return self.prepared
+
+    def declare_unrecorded(self, decision: Any, position: Any) -> None:
+        try:
+            decided_at = datetime.fromisoformat(decision.decided_at)
+        except (TypeError, ValueError):
+            decided_at = datetime.now(UTC)
+        self._emitter.declare_unrecorded(
+            self._scope,
+            decision_id=str(decision.decision_ref),
+            decided_at=decided_at,
+            position=position,
+        )
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -903,67 +993,72 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._deciding_principal(),
         )
         accept = self.headers.get(ACCEPT_HEADER)
-        answer = services.decision_routes.ask_decision(question, self.connection, accept=accept)
-        # Read before anything else can fail: from here on this connection
-        # holds whatever the answer opened on it, and `finish` releases it.
-        self.grant_connection = getattr(answer, "connection", None)
-        # The route opens a stream when the request selected one and the answer
-        # is a decision; a refusal is published in one media type, so it is a
-        # document whatever the request selected (article 13). Both halves are
-        # read where they are: the selector from the published function the
-        # route itself reads it from, and the kind of answer from the answer
-        # the route just returned. A grant is NOT the condition — a deny served
-        # on a selected stream opens one and mints none.
-        self._answered_on_the_connection(
-            streamed=selects_stream(accept) and getattr(answer, "decision", None) is not None
+        evidence = _EffectEvidence(
+            services.emitter,
+            scope,
+            self._evidence_connection(),
+            self._chain_principal(),
         )
-        self._record_effect(services, scope, answer)
+        try:
+            answer = services.decision_routes.ask_decision(
+                question, self.connection, accept=accept, evidence=evidence
+            )
+            # Read before anything else can fail: from here on this connection
+            # holds whatever the answer opened on it, and `finish` releases it.
+            self.grant_connection = getattr(answer, "connection", None)
+            # The route opens a stream when the request selected one and the
+            # answer is a decision; a refusal is published in one media type,
+            # so it is a document whatever the request selected (article 13).
+            # Both halves are read where they are: the selector from the
+            # published function the route itself reads it from, and the kind
+            # of answer from the answer the route just returned. A grant is NOT
+            # the condition — a deny served on a selected stream opens one and
+            # mints none.
+            self._answered_on_the_connection(
+                streamed=selects_stream(accept) and getattr(answer, "decision", None) is not None
+            )
+        finally:
+            # Whatever became of the answer. An entry is built only for a
+            # decision the authority committed, and a committed decision is
+            # recorded whether or not its answer could be written: a peer that
+            # went away before reading it, or a raise between the append and
+            # the return, used to leave the decision in the authority and
+            # nothing on its chain (article 10).
+            self._record_effect(services, evidence.prepared)
         self._hold_the_issuing_connection(services)
 
-    def _record_effect(self, services: Any, scope: str, answer: object) -> None:
-        """Write the decision to the scope's chain, at this connection's own grade.
+    def _record_effect(self, services: Any, prepared: PreparedEffect | None) -> None:
+        """Hand the decision's effect entry to the pipeline, or declare that it was not.
 
         A refusal is not written: no decision was taken, and article 2 keeps a
-        could-not-ask off the chain of things that happened. The write is
-        asynchronous by design — article 10 keeps the evidence authority off
-        the hot path — so a store that is refusing appends declares a gap
-        rather than holding the answer back.
+        could-not-ask off the chain of things that happened. The entry was built
+        before the answer left (`_EffectEvidence`), so what is left here is the
+        hand-over, which is asynchronous by design — article 10 keeps the
+        evidence authority off the hot path — and a store that refuses appends
+        declares a gap rather than holding the answer back.
+
+        A hand-over that fails is the answer's problem no longer: the answer has
+        gone out. It used to raise into `handle_one_request`, which logged it,
+        and the decision stayed committed with nothing on its chain — an audit
+        reading `intact` over a history it did not hold. It is declared on the
+        chain instead, by the decision's identity and position (article 10, C4).
         """
-        decision = getattr(answer, "decision", None)
-        if decision is None:
+        if prepared is None:
             return
-        extra = decision.extra
-        references = extra.get("principal_references")
-        services.emitter.emit_effect(
-            scope=scope,
-            connection=self._evidence_connection(),
-            principal=self._chain_principal(),
-            capability=decision.capability,
-            decision=EffectDecision(
-                decision_id=decision.decision_ref,
-                outcome=decision.outcome,
-                decided_at=datetime.fromisoformat(decision.decided_at),
-                policy_version=decision.policy_version,
-                # The copied facts of M1, read off the record the service
-                # answered with: the same values the authority holds.
-                reason=decision.reason,
-                rule_id=extra.get("rule_id"),
-                arguments_digest=extra.get("arguments_digest"),
-                correlation=decision.correlation,
-                principal_references=tuple(references) if isinstance(references, list) else (),
-                evaluation_recipe=extra.get("evaluation_recipe"),
-                # The reference of the wait a resumed decision was taken on is
-                # deliberately NOT copied here. `decision_position` pairs this
-                # entry with the decision record by identity, and that record
-                # is where `approval_ref` lives and what the socket's decision
-                # read serves; repeating it in the body would widen the
-                # published `evidence-entry` and the preimage the verifier
-                # re-derives, which is a contract change and not a copy
-                # (`docs/deployment.md`, « Who may resolve a suspended
-                # effect »).
-                position=getattr(answer, "position", None),
-            ),
-        )
+        try:
+            services.emitter.submit_effect(prepared)
+        except Exception:
+            LOG.exception(
+                "the effect entry of decision %s could not be handed to the evidence pipeline; "
+                "it is declared as a gap",
+                prepared.decision_id,
+            )
+            services.emitter.declare_unrecorded(
+                prepared.scope,
+                decision_id=prepared.decision_id,
+                decided_at=prepared.decided_at,
+                position=prepared.position,
+            )
 
     def _hold_the_issuing_connection(self, services: Any) -> None:
         """Keep the connection a grant was delivered on for as long as it holds it.
