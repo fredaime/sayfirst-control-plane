@@ -18,7 +18,9 @@ Three halves, each against the composed daemon:
   declared on the chain, by the decision's identity and position, as recovery
   declares the decisions an unclean stop lost (C4);
 - a committed decision whose answer could not be written is recorded all the
-  same: the entry records the decision, not its delivery.
+  same: the entry records the decision, not its delivery;
+- a stop that lands while decisions are in flight records them before it says
+  the epoch closed cleanly, or does not say so, and the next start names them.
 
 Each half is held on the document answer and on the stream that carries a
 grant.
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -36,6 +39,7 @@ import pytest
 from foreign_doubles import (
     DIGEST_WITH_A_TRAILING_LINE_FEED,
     answers_find_the_peer_gone,
+    answers_wait_for,
     decisions_off_the_chain,
     read_patterns_as_python_does,
     refuse_effect_units,
@@ -268,3 +272,134 @@ def test_a_decision_whose_answer_could_not_be_written_is_still_on_its_chain(
     (effect,) = [entry for entry in entries if entry["kind"] == "effect"]
     assert effect["body"]["decision_id"] == envelope.decision.decision_ref
     assert session.services.decisions.grants.connection_count == 0
+
+
+# -- a stop with decisions in flight ---------------------------------------------------
+
+
+def _ask_in_background(session: Any, stream: bool, answers: list[object]) -> threading.Thread:
+    def ask() -> None:
+        try:
+            answers.append(_ask(session, _body(), stream=stream))
+        except (AssertionError, OSError) as failure:
+            answers.append(failure)
+
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+    return thread
+
+
+def _wait_until(condition: Any, seconds: float = 5.0) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert condition()
+
+
+def _restarted_chain(composed: Any, first: Any) -> tuple[Any, list[dict]]:
+    second = composed(root=first.root, rewrite_policy=False)
+    return second, _chain(second)
+
+
+@pytest.mark.parametrize("stream", (False, True), ids=("document", "stream"))
+def test_a_clean_stop_records_the_decisions_in_flight_before_it_says_so(
+    composed, monkeypatch, stream
+) -> None:  # type: ignore[no-untyped-def]
+    """Article 10, C3: `clean_stop` covers every decision this life answered.
+
+    The answers are held at the instant they are written — decided, committed,
+    entry built — while the daemon is told to stop. They are released a moment
+    later, as a slow peer would read them. A stop that closed the pipeline
+    and marked the epoch clean without waiting left each of them answered,
+    held by the authority, and on no chain entry and in no gap, and the next
+    start had nothing to reconcile.
+    """
+    release = threading.Event()
+    held = answers_wait_for(monkeypatch, release)
+    first = composed()
+    answers: list[object] = []
+    askers = [_ask_in_background(first, stream, answers) for _ in range(3)]
+    _wait_until(lambda: len(held) == 3)
+
+    stopping = threading.Thread(target=first.close, daemon=True)
+    stopping.start()
+    stopping.join(1.0)  # a stop that does not wait is over by now
+    release.set()
+    stopping.join(15)
+    assert not stopping.is_alive()
+    for asker in askers:
+        asker.join(10)
+
+    answered = [item for item in answers if isinstance(item, tuple) and item[0] == 200]
+    assert len(answered) == 3, answers
+    second, entries = _restarted_chain(composed, first)
+    assert decisions_off_the_chain(_decision_store(second), entries, "local") == [], (
+        "a decision answered before a clean stop is neither recorded nor declared"
+    )
+    recorded = {entry["body"]["decision_id"] for entry in entries if entry["kind"] == "effect"}
+    assert set(held) <= recorded
+
+
+def test_a_stop_that_cannot_wait_for_a_decision_does_not_call_its_epoch_clean(
+    composed, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """C3, C4: past the stop's own bound, the epoch stays open and the next start names it.
+
+    The answer is held past the bound the stop waits for, so the decision's
+    entry reaches a pipeline that is already closed. The stop must not then
+    write `clean_stop`: the next start declares the epoch unclean and names the
+    decision in an `unflushed` gap, exactly as after a process that died.
+    """
+    from sayfirst_control_plane import bootstrap
+
+    monkeypatch.setattr(bootstrap, "STOP_GRACE_SECONDS", 0.2, raising=False)
+    release = threading.Event()
+    held = answers_wait_for(monkeypatch, release)
+    first = composed()
+    answers: list[object] = []
+    asker = _ask_in_background(first, False, answers)
+    _wait_until(lambda: len(held) == 1)
+
+    first.close()
+    release.set()
+    asker.join(10)
+
+    second, entries = _restarted_chain(composed, first)
+    assert decisions_off_the_chain(_decision_store(second), entries, "local") == []
+    assert not [
+        entry
+        for entry in entries
+        if entry["kind"] == "recovery" and entry["body"].get("event") == "clean_stop"
+    ]
+    (gap,) = [
+        entry
+        for entry in entries
+        if entry["kind"] == "gap" and entry["body"]["reason"] == "unflushed"
+    ]
+    assert gap["body"]["decision_ids"] == held
+
+
+def test_an_ask_that_arrives_once_the_stop_has_begun_is_refused_with_nothing_recorded(
+    composed, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """Article 3: no decision is taken that the stop could not wait for."""
+    release = threading.Event()
+    held = answers_wait_for(monkeypatch, release)
+    first = composed()
+    kept = first.connect()  # a connection opened before the stop, used after it
+    answers: list[object] = []
+    asker = _ask_in_background(first, False, answers)
+    _wait_until(lambda: len(held) == 1)
+
+    stopping = threading.Thread(target=first.close, daemon=True)
+    stopping.start()
+    _wait_until(lambda: first.services.decisions.in_flight.closed)
+    status, document = first.request("POST", "/decisions", _body(), connection=kept)
+    release.set()
+    stopping.join(15)
+    asker.join(10)
+
+    assert (status, document["code"]) == (503, "decision_store_unavailable"), document
+    assert [
+        envelope.decision.decision_ref for envelope in _decision_store(first).scan("local")
+    ] == held

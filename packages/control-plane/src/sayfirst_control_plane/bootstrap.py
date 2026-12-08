@@ -429,6 +429,12 @@ def _prove_the_chains(store: FileEvidenceStore, named: set[str], settings: Setti
             ) from error
 
 
+#: How long a stop waits for the decisions it admitted to be recorded. Each is
+#: a policy evaluation, two appends and an answer; one that takes longer leaves
+#: the epoch open rather than holding the stop (C3).
+STOP_GRACE_SECONDS: float = 5.0
+
+
 @dataclass(frozen=True)
 class ComposedServices:
     """Everything the socket surface needs beyond the connection it answers on."""
@@ -461,9 +467,15 @@ class ComposedServices:
         journal, and the next start declares it unclean — never a clean marker
         over evidence that may still have been in a queue.
         """
+        # Admit no further decision and wait for the ones admitted, bounded,
+        # before the pipeline closes: a decision answered after that would be
+        # on no entry and in no gap, under a marker that says the epoch closed
+        # cleanly (article 10, C3). A wait that runs out leaves the epoch open,
+        # and the next start names those decisions as it does after a crash.
+        settled = self.decisions.in_flight.close(timeout=STOP_GRACE_SECONDS)
         self.decisions.grants.shutdown()
         drained = self.emitter.close()
-        if self.recovery is not None and drained:
+        if self.recovery is not None and settled and drained:
             for scope in sorted(self.recovery.opened_scopes):
                 with suppress(Exception):
                     self.recovery.close_clean(scope)

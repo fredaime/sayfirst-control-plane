@@ -500,3 +500,17 @@ def test_a_declaration_that_cannot_name_the_decision_is_still_a_declared_loss() 
     (gap,) = [entry for entry in store.read_range("local", from_sequence=1) if entry.kind == "gap"]
     assert gap.body["reason"] == "dropped"
     assert gap.body["kinds"] == {"effect": 1}
+
+
+def test_a_close_that_saw_a_record_lost_after_it_began_is_not_a_clean_close() -> None:
+    """C3: a loss counted once the worker is gone is written by nothing, so close says so."""
+    clock = Clock()
+    store = InMemoryEvidenceStore()
+    emitter = EvidenceEmitter(store, clock=clock)
+    assert emitter.close(timeout=2) is True
+    assert emitter.emit(record(clock, "after-close")) is False
+    again = EvidenceEmitter(InMemoryEvidenceStore(), clock=clock)
+    again._closing = True  # what `close` sets before the worker stops
+    assert again.emit(record(clock, "while-closing")) is False
+    again._closing = False
+    assert again.close(timeout=2) is False

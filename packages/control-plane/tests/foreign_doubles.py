@@ -258,3 +258,33 @@ def answers_find_the_peer_gone(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(decision_routes._SignalWriter, "document", document)
     monkeypatch.setattr(decision_routes._SignalWriter, "event", event)
+
+
+def answers_wait_for(monkeypatch: Any, release: Any) -> list[str]:
+    """Hold every decision answer at the moment it is written, until `release` is set.
+
+    The decision is committed and its entry built by then, so a stop that lands
+    while answers are held is a stop with decisions in flight. The returned list
+    names the decisions whose answer is being held, in the order they arrived.
+    """
+    from sayfirst_control_plane.adapters.api import decision_routes
+
+    held: list[str] = []
+    honest_document = decision_routes._SignalWriter.document
+    honest_event = decision_routes._SignalWriter.event
+
+    def document(self: Any, document: object, *, status: int = 200) -> None:
+        if isinstance(document, dict) and "decision_ref" in document:
+            held.append(str(document["decision_ref"]))
+            release.wait(30)
+        honest_document(self, document, status=status)
+
+    def event(self: Any, name: str, document: object) -> None:
+        if name == "decision" and isinstance(document, dict):
+            held.append(str(document["decision_ref"]))
+            release.wait(30)
+        honest_event(self, name, document)
+
+    monkeypatch.setattr(decision_routes._SignalWriter, "document", document)
+    monkeypatch.setattr(decision_routes._SignalWriter, "event", event)
+    return held

@@ -323,11 +323,19 @@ and who supplied it, the principal references the evaluation read and the
 recipe it was taken under — from this file and never from the chain. Its
 effect entry is built before the answer too: an entry the chain would refuse
 refuses the ask with `decision_store_unavailable` before anything is
-committed, and an entry that cannot be handed to the evidence pipeline once
-the answer has gone out is declared on the chain as an `unflushed` gap naming
-the decision by identity and position — the declaration recovery makes for
-the decisions an unclean stop lost — with the status saying the pipeline is
-not delivering until that gap is written. A torn
+committed. The entry is handed to the evidence pipeline whatever becomes of
+the answer. A hand-over that fails is declared on the chain as an `unflushed`
+gap naming the decision by identity and position — the declaration recovery
+makes for the decisions an unclean stop lost — with the status saying the
+pipeline is not delivering until that gap is written; an entry the queue has
+no room for is counted, without its identity, in the `dropped` gap the queue
+writes for every record it could not hold. A stop admits no decision once it
+has begun — an ask then is answered `decision_store_unavailable`, nothing
+committed — and waits up to five seconds for the decisions already admitted
+to reach the pipeline. It writes `clean_stop` only when that wait completed
+and nothing was lost after the pipeline closed; otherwise the epoch stays
+open and the next start declares it unclean and names its decisions, as after
+a crash. A torn
 final line, the trace of a process that died mid-append, is quarantined at the
 next start and its byte count noted; a malformed complete line or two records
 of one identity make that scope unavailable for new decisions and for reads

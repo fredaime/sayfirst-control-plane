@@ -253,6 +253,10 @@ class EvidenceEmitter:
         self._delivering = True
         self._inflight: _Unit | None = None
         self._closing = False
+        #: Whether a record was lost once closing began. Nothing writes a loss
+        #: counted after the worker has gone, so a close that saw one is not a
+        #: clean one, and the epoch must not be marked as though it were (C3).
+        self._lost_while_closing = False
         self._grade_lock = Lock()
         self._grades: dict[tuple[str, str], _GradeState] = {}
         self._worker = Thread(target=self._drain, name="evidence-emitter", daemon=True)
@@ -575,12 +579,21 @@ class EvidenceEmitter:
                     del self._flush_requests[scope]
 
     def close(self, timeout: float = 5) -> bool:
+        """Drain, stop the worker, and say whether everything handed over was written.
+
+        `False` when the drain ran out of time, when the worker did not stop,
+        or when a record was counted lost after closing began — a loss nothing
+        is left to declare, which only an epoch left open can still name at the
+        next start (C3, C4).
+        """
         flushed = self.flush(timeout=timeout)
         with self._condition:
             self._closing = True
             self._condition.notify_all()
         self._worker.join(timeout=max(0, timeout))
-        return flushed and not self._worker.is_alive()
+        with self._condition:
+            lost = self._lost_while_closing or bool(self._pending)
+        return flushed and not self._worker.is_alive() and not lost
 
     def daemon_grade_record(self, scope: str) -> EvidenceRecord | None:
         """The daemon's own grade on a scope, if one is due, for a synchronous writer.
@@ -630,6 +643,8 @@ class EvidenceEmitter:
             self._scopes_seen.add(scope)
 
     def _count_loss(self, scope: str, losses: tuple[_Loss, ...]) -> None:
+        if self._closing:
+            self._lost_while_closing = True
         pending = self._pending.get(scope)
         if pending is None:
             self._pending[scope] = _PendingGap.from_losses(losses)

@@ -993,6 +993,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._deciding_principal(),
         )
         accept = self.headers.get(ACCEPT_HEADER)
+        in_flight = services.decisions.in_flight
+        if not in_flight.enter():
+            # The stop has begun and closes the pipeline once what it admitted
+            # is recorded; a decision taken now could be answered after that.
+            # None is taken, and the answer is the could-not-ask the route
+            # publishes for a decision that was not recorded (article 3).
+            self._send_problem(
+                "decision_store_unavailable",
+                "the daemon is stopping: no decision was taken and nothing was recorded",
+            )
+            return
         evidence = _EffectEvidence(
             services.emitter,
             scope,
@@ -1024,7 +1035,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             # went away before reading it, or a raise between the append and
             # the return, used to leave the decision in the authority and
             # nothing on its chain (article 10).
-            self._record_effect(services, evidence.prepared)
+            try:
+                self._record_effect(services, evidence.prepared)
+            finally:
+                in_flight.leave()
         self._hold_the_issuing_connection(services)
 
     def _record_effect(self, services: Any, prepared: PreparedEffect | None) -> None:

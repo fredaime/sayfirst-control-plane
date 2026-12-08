@@ -782,3 +782,18 @@ def test_the_entry_is_built_with_the_committed_position_before_the_answer(tmp_pa
     assert evidence.checked == ["id-0"]
     assert evidence.prepared == [("id-0", decisions.position_of("local", "id-0"))]
     assert evidence.declared == []
+
+
+def test_a_stop_admits_no_ask_and_waits_for_the_ones_admitted() -> None:
+    """Article 10, C3: what the stop waits for is exactly what it admitted."""
+    import threading
+
+    from sayfirst_control_plane.application.decisions import InFlight
+
+    gate = InFlight()
+    assert gate.enter() is True
+    assert gate.close(timeout=0.05) is False  # one admitted, not yet recorded
+    assert gate.closed is True
+    assert gate.enter() is False  # nothing is admitted once the stop has begun
+    threading.Timer(0.05, gate.leave).start()
+    assert gate.close(timeout=5) is True

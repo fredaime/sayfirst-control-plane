@@ -7,7 +7,8 @@ from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from time import sleep
+from threading import Condition
+from time import monotonic, sleep
 from typing import Protocol
 from uuid import uuid4
 
@@ -81,6 +82,55 @@ _NO_DIGEST = "-"
 
 def _instant(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+class InFlight:
+    """The asks this daemon has admitted and not yet recorded, and whether it admits more.
+
+    Article 10 and C3: a stop marks its epoch `clean_stop` over the chain it
+    leaves, and the mark is a claim that every decision the epoch answered is
+    on that chain or declared missing from it. A decision is admitted here
+    before it is taken and leaves once its effect entry has been handed to the
+    pipeline, so the stop can close admission, wait for what is in flight, and
+    only then close the pipeline. An ask that arrives once admission is closed
+    takes no decision at all (article 3): nothing is committed that the stop
+    could not wait for.
+    """
+
+    def __init__(self) -> None:
+        self._condition = Condition()
+        self._count = 0
+        self._closed = False
+
+    @property
+    def closed(self) -> bool:
+        with self._condition:
+            return self._closed
+
+    def enter(self) -> bool:
+        """Admit one ask, or `False` once the stop has begun."""
+        with self._condition:
+            if self._closed:
+                return False
+            self._count += 1
+            return True
+
+    def leave(self) -> None:
+        with self._condition:
+            self._count -= 1
+            self._condition.notify_all()
+
+    def close(self, timeout: float) -> bool:
+        """Admit no more, and wait for what was admitted; `False` if the wait ran out."""
+        deadline = monotonic() + timeout
+        with self._condition:
+            self._closed = True
+            while self._count:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    return False
+                self._condition.wait(remaining)
+            return True
 
 
 @dataclass(frozen=True)
@@ -240,6 +290,8 @@ class DecisionService:
         self.approvals = approvals
         self.approval_provider = approval_provider
         self.events = events or NullEvents()
+        #: What the stop waits for before it closes the evidence pipeline.
+        self.in_flight = InFlight()
         self._clock = clock or (lambda: datetime.now(UTC))
         self._id = id_factory or (lambda: str(uuid4()))
         # Composing the two collaborators is what makes a version change reach
