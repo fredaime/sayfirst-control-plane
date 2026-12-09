@@ -20,7 +20,9 @@ The daemon reports which grade it runs at (constitution, article 7):
   id, is the common case). The program could rewrite its own evidence; the hash
   chain detects accidental corruption and incomplete tampering, and a program
   that can replace the store can rewrite the chain whole without anything
-  noticing. No claim of proof or of tamper detection is made at this grade.
+  noticing. Removing the last entries of a chain is not detected either: the
+  audit and an offline check read the shortened chain as intact and complete.
+  No claim of proof or of tamper detection is made at this grade.
 - **Evidence grade** — **no deployment of this version obtains it.** It will
   require the daemon under its own user id and a governed program that can
   neither write the store nor replace it, judged by effective access (mode
@@ -90,6 +92,26 @@ can traverse and no other account can write, the way `docs/deployment.md` says.
 There is no check to make in per-user mode, where the configuration and the
 daemon belong to one account, and none to make at all when the daemon was
 started without `--config`.
+
+## What the per-user mode, and an offline check, do not establish
+
+- **Per-user mode puts no person between a hostile program and its own
+  approvals.** The governed program runs under the daemon's user id, so it can
+  edit its own policy and approve its own suspensions. No deployment of this
+  version prevents a governed program from approving its own suspension, in
+  system mode either. Separating the one who asks from the one who approves is
+  planned, with no date. Until then a suspension is a prompt to a program that
+  behaves as asked, not a barrier against one that does not.
+- **The client's `instrument verify` is meaningful only for a cooperative program.**
+  Its verdict depends on the program's own cooperation, so a program that is
+  hostile can forge it. Read a `governed` verdict as "this program,
+  behaving as asked, was seen to ask first", never as proof about a program you
+  do not trust.
+- **`confirmed`, from an offline check of a bundle, means consistent with
+  itself.** It does not mean authentic and it does not mean complete: no key and
+  no signature are involved, so a bundle fabricated from scratch can be
+  `confirmed` with `coverage: complete`. The check says nothing about where a
+  bundle came from or whether entries are missing from its end.
 
 ## What counts as a vulnerability
 

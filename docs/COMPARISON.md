@@ -65,8 +65,10 @@ conformity ([`CONSTITUTION.md`](../CONSTITUTION.md), articles 2 and 11).
   deployment of this version reaches evidence grade, because no store adapter
   can yet prove that the governed program cannot write the store
   ([`SECURITY.md`](../SECURITY.md)).
-- **One approver, from a terminal.** One person approves or rejects a
-  suspension, with the command line; there is no console, email or chat
+- **One approver, from a terminal, who is not kept apart from the program.**
+  One person approves or rejects a suspension, with the command line; the daemon
+  does not stop the governed program from doing so itself, and in per-user mode
+  the program shares the daemon's user id; there is no console, email or chat
   approval, and approval by two people is not in the open core (article 12).
   Nomotic's home page describes a multi-signature approval queue, beside paid
   plans that are on a waitlist.

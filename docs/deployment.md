@@ -25,6 +25,13 @@ A per-user daemon refuses `socket.group`, `socket.run_as` and
 `[identity.accounts]`: it has one principal and no admission group, and a
 configuration that pretends otherwise is a mode confusion.
 
+**What per-user mode does not give you.** The governed program runs under the
+same user id as the daemon. It can therefore edit its own policy file and
+approve its own suspensions, and it can write the evidence store. This mode
+does not put a person in the loop against a program that is hostile or has been
+manipulated; it serves a program that behaves as asked. "Who may resolve a
+suspended effect" below says the same of approvals.
+
 In system mode the group must exist and must not be a group the host gives
 every account by default. The refused names are `users`, `staff`, `everyone`,
 `nogroup` and `nobody`. An administrator who wants one of them as the
@@ -182,9 +189,11 @@ captured before the daemon reads a byte of the connection.
   not second-guess.
 - **Under a privilege tool, the principal is the account the tool switched
   to.** A process running under `sudo` connects as root, and root is the
-  principal. Who invoked the tool travels as a declared delegation beside the
-  principal in evidence: declared by the peer, not verified by the daemon,
-  and never collapsed into the principal.
+  principal. Who invoked the tool is a declared delegation: declared by the
+  peer, not verified by the daemon, and never collapsed into the principal.
+  In this version the daemon validates the declaration and then discards it;
+  it is not recorded in the evidence or in the decision record, so nothing
+  durable names who invoked the tool.
 - **A process id is shown for diagnosis and decides nothing.** It is on the
   peer record and in connection evidence; it is not on the principal, it is
   not a parameter of admission, and no policy can name it. A pid the kernel
@@ -343,8 +352,13 @@ addressed by content and carries no scope, under entry 3 of
 Retention of all three — chains, decisions, archive — is indefinite: nothing
 expires, and this version has no purge command. A backup takes the whole
 evidence root together and a restore puts the whole of it back, because a
-decision names a policy version and an effect names a decision position, and a
-partial restore is a declared discrepancy at the next start, not a repair. A
+decision names a policy version and an effect names a decision position. A
+restore that leaves a file out can show as a discrepancy at the next start, but
+the loss of the last entries of a chain is not detected in this version: the
+chain, its audit, an export of it and the daemon's reconciliation all read as
+intact and complete. Nothing here makes a partial restore, or the removal of the
+end of a chain, visible; keep your own record of a chain's length and of the
+backup's date. A
 file removed by hand is disclosed — as `absent` in an export, as a missing
 authority in the status result — and is never recreated from another copy.
 
@@ -398,12 +412,21 @@ attribute an act to a named person an hour later gets that from `read_approval`
 for as long as the store keeps the wait, and from nothing this version writes
 down.
 
-A system daemon must therefore admit only principals entitled to approve
-whatever any of its callers may suspend. The remedies are the two of "Who may
-export" — a per-user daemon rather than a system one, or an admission group
-restricted to principals entitled to that authority — plus the third that
-belongs to this one: an approval provider of your own behind the port, which is
-where designation and a second signature live (article 12).
+**No deployment this version provides prevents a governed program from approving
+its own suspension.** The daemon does not compare who resolves a wait with who
+asked for the effect. In a system daemon, a program admitted to ask is admitted
+to resolve, so restricting the admission group does not help: the program has to
+be admitted in order to ask at all. In a per-user daemon the governed program
+runs under the same user id as the daemon and is its only principal; it can
+approve its own suspensions and it can edit its own policy file, so that mode
+does not put a person in the loop against a program that is hostile or has been
+manipulated. It holds for a program that behaves as asked, and only for that.
+The port a provider of your own plugs into does not receive who asked, so a
+provider cannot enforce the separation in this version either. Keeping the one
+who asks apart from the one who approves is planned, with no date; until it
+exists, treat a suspension as a prompt to a cooperating program and not as a
+barrier, and put operating-system confinement around any program you do not
+trust (`SECURITY.md`).
 
 **What a restart loses.** The store a suspended approval waits in is in memory.
 A restart therefore loses every pending wait: the reference a caller was told
