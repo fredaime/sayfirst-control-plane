@@ -42,8 +42,10 @@ that this file does not announce under its own release fails the packaging test.
   a line whose hash does not recompute already was; so are bytes after the
   last newline longer than any entry, which are kept and ended with a newline.
   Where the chain stands moves only with an entry it can place, so a line whose
-  sequence was altered hides none of the entries after it, and nothing the
-  daemon writes lies past what its reader admits. The store records after the
+  sequence was altered hides none of the entries after it; an entry that jumps
+  ahead is placed only below 2^52, so every entry the daemon writes after a
+  placed one is placed by its own reader in turn, for any file of fewer than
+  2^52 lines, and a write past 2^53 − 1 is refused. The store records after the
   line, at the next sequence, naming a line it cannot place by the SHA-256 of
   its bytes, and places an append from what it last read or wrote while the
   file is unchanged; every evidence read or export over the line answers

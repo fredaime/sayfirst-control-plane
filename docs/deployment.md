@@ -338,12 +338,15 @@ entry at all — bytes that are not JSON or not UTF-8, a document that is not an
 entry, an entry of another scope, a sequence past 2^53 − 1 (RFC 7493), a
 delegated principal or an instant the daemon cannot take as its own — is a
 break. So is an entry that is not where it says it is: where the chain stands
-moves only with an entry whose sequence is below 2^52 and past the last one
-placed, and either within one of it for each line since that could not be
-placed, or, further on, carrying a hash that recomputes (a removed line, which
-the verifier reports as a gap); any other entry is declared one past the line
-before it and moves nothing. A line whose sequence was altered therefore hides
-none of the entries after it, and nothing the daemon writes lies past 2^53 − 1.
+moves only with an entry whose sequence is past the last one placed, and
+either within one of it for each line since that could not be placed, or,
+further on and below 2^52, carrying a hash that recomputes (a removed line,
+which the verifier reports as a gap); any other entry is declared one past the
+line before it and moves nothing. A line whose sequence was altered therefore
+hides none of the entries after it. Because a jump lands below 2^52, at least
+2^52 sequences remain after any placed entry for the entries that follow it,
+which the reader places in turn; the daemon refuses to write past 2^53 − 1, a
+bound a file of fewer than 2^52 lines never brings it to.
 What it does not catch is a line forged with a hash recomputed for it — the
 recipe takes no key — which moves the chain like a removal would, and can leave
 the entries after it declared out of their place (see the integrity grades in

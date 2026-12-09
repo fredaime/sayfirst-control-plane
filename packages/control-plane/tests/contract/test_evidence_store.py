@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -582,3 +584,38 @@ def test_a_forged_jump_in_the_middle_does_not_hide_the_appends_after_it(tmp_path
     except UnreadableEntry as damage:
         served = damage.readable
     assert {e.entry_hash for e in later} <= {e.entry_hash for e in served}
+
+
+_JUST_UNDER_EACH_BOUND = [
+    *(2**52 + offset for offset in (-3, -2, -1, 0, 1)),
+    *(2**53 + offset for offset in (-3, -2, -1, 0, 1)),
+]
+
+
+@pytest.mark.parametrize("where", ["end", "middle"])
+@pytest.mark.parametrize("sequence", _JUST_UNDER_EACH_BOUND)
+@pytest.mark.parametrize("warm", [False, True])
+def test_every_append_after_a_forged_entry_near_a_bound_is_placed_and_served(
+    tmp_path: Path, where: str, sequence: int, warm: bool
+) -> None:
+    """No line, forged or not, leaves the store writing what its own reader will not place."""
+    store = FileEvidenceStore(tmp_path / "near", clock=FixedClock())
+    target, _ = _chain_of(store, 8)
+    lines = target.read_bytes().splitlines()
+    forged = _forged(sequence)
+    lines = [*lines, forged] if where == "end" else [*lines[:4], forged, *lines[4:]]
+    target.write_bytes(b"\n".join(lines) + b"\n")
+    if warm:
+        with contextlib.suppress(UnreadableEntry):
+            store.read_range("local", from_sequence=1)
+
+    later = [store.append(record()) for _ in range(4)]
+
+    assert all(entry.sequence <= 2**53 - 1 for entry in later)
+    assert [b.sequence - a.sequence for a, b in pairwise(later)] == [1, 1, 1]
+    assert store.latest_sequence("local") == later[-1].sequence
+    try:
+        served = store.read_range("local", from_sequence=later[0].sequence)
+    except UnreadableEntry as damage:
+        served = damage.readable
+    assert [entry.entry_hash for entry in served] == [entry.entry_hash for entry in later]

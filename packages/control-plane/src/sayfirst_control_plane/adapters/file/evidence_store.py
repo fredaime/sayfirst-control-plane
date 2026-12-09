@@ -40,10 +40,13 @@ _TAIL_BOUND: Final = _ENTRY_BOUND + 1
 #: a line past it is no entry: what a reader cannot hold exactly it cannot
 #: place, count from or print (`_read_line`).
 _SEQUENCE_BOUND: Final = 2**53 - 1
-#: The first sequence no entry is placed at. Half the bound, so that one past
-#: the last placed entry, plus one for every line after it that could not be
-#: placed, stays within the bound for any file a disk can hold: nothing this
-#: store writes is ever a line its own reader refuses (`_scan`, `_write`).
+#: The first sequence a jump may not land on. An entry that follows the chain
+#: (one past the last placed entry, or one past each line since that could not
+#: be placed) is placed up to `_SEQUENCE_BOUND`; one that jumps ahead is placed
+#: only below this, half the bound. So after any placed entry there are at
+#: least 2^52 sequences left for the entries that follow it, each of which the
+#: reader places by succession: the store never writes an entry its own reader
+#: does not place, short of 2^52 lines in one file (`_scan`, `_write`).
 _PLACEABLE_BOUND: Final = 2**52
 #: How much of the end of a chain the head is read from before the whole file
 #: is: enough for the two longest lines an append can have left.
@@ -472,7 +475,8 @@ def _scan(raw: bytes, scope: str) -> Iterator[EvidenceEntry | _Unreadable]:
     line since that could not be placed, which is where an entry stands after
     one line was split in two — or, further on, one whose own hash recomputes,
     which is how a chain reads after a line was removed (a gap the verifier
-    reports). Any other line is not where it says it is: it stands one past
+    reports) and lands below `_PLACEABLE_BOUND`. Any other line is not where
+    it says it is: it stands one past
     the line before it and is declared there, and it does not move the chain,
     so a single altered sequence neither hides the entries after it nor names
     them.
@@ -485,18 +489,17 @@ def _scan(raw: bytes, scope: str) -> Iterator[EvidenceEntry | _Unreadable]:
         answered = _read_line(line, scope)
         if isinstance(answered, EvidenceEntry):
             sequence = answered.sequence
-            if sequence < _PLACEABLE_BOUND and (
-                placed < sequence <= placed + since + 1
-                or (sequence > placed + since + 1 and entry_verifies(answered))
-            ):
+            follows = placed < sequence <= placed + since + 1
+            jumps = sequence > placed + since + 1
+            if follows or (jumps and sequence < _PLACEABLE_BOUND and entry_verifies(answered)):
                 placed, since = sequence, 0
                 yield answered
                 continue
             answered = (
-                "a sequence no entry is placed at"
+                "out of sequence order"
+                if not jumps
+                else "a sequence too far ahead to place"
                 if sequence >= _PLACEABLE_BOUND
-                else "out of sequence order"
-                if sequence <= placed
                 else "a sequence ahead of its place whose hash does not recompute"
             )
         since += 1
