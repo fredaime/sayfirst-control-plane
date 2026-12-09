@@ -18,16 +18,20 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 
 
 def _files(root: Path) -> list[Path]:
-    """Workflows in either spelling GitHub accepts, and composite actions."""
+    """Workflows in either spelling GitHub accepts, and every composite action.
+
+    Composite actions are found anywhere in the tree, not only under
+    `.github/actions`: a local `uses: ./tools/setup` may point at any directory.
+    """
     github = root / ".github"
-    return sorted(
-        [
-            *github.glob("workflows/*.yml"),
-            *github.glob("workflows/*.yaml"),
-            *github.glob("actions/**/action.yml"),
-            *github.glob("actions/**/action.yaml"),
-        ]
-    )
+    skipped = {".git", ".venv", ".venv-reduced", "node_modules"}
+    actions = [
+        path
+        for pattern in ("action.yml", "action.yaml")
+        for path in root.rglob(pattern)
+        if not skipped & set(path.relative_to(root).parts)
+    ]
+    return sorted({*github.glob("workflows/*.yml"), *github.glob("workflows/*.yaml"), *actions})
 
 
 WORKFLOWS = _files(REPOSITORY)
@@ -41,6 +45,14 @@ SHAPED = re.compile(r"(?<![\w./-])(?:[\w.-]+/[\w.-]+(?:/[\w./-]+)?|docker://\S+?
 PINNED = re.compile(r"(?P<action>[\w.-]+/[\w.-]+)@(?P<sha>[0-9a-f]{40})")
 #: The value of an `image:` or `container:` key given as a scalar.
 IMAGE = re.compile(r"(?<![\w-])[\"']?(?:image|container)[\"']?\s*:\s*[\"']?(?P<ref>[^\s\"',}#{]+)")
+#: Forms this lexical reader will not try to read, and refuses instead: a key
+#: that matters with no value on its line, an explicit `?` key, and any escape
+#: inside a double-quoted scalar (which can spell any character, so any key or
+#: value, and can continue onto the next line).
+EMPTY_KEY = re.compile(r"(?<![\w-])[\"']?(?P<key>uses|image|container)[\"']?\s*:\s*(?:#.*)?$")
+EXPLICIT_KEY = re.compile(r"^\s*(?:-\s+)*\?(?:\s|$)")
+DOUBLE_QUOTED = re.compile(r"(?:^\s*(?:-\s+)*|[:,\[{]\s*)\"(?P<body>[^\"\n]*)")
+BLOCK_IMAGE = re.compile(r"^\s+[\"']?image[\"']?\s*:\s*[^\s#]")
 DIGEST = re.compile(r".+@sha256:[0-9a-f]{64}")
 
 #: (action, commit) -> release that commit is.
@@ -57,7 +69,11 @@ KNOWN = {
 
 
 def _code(lines: list[str]) -> list[tuple[int, str]]:
-    return [(n, line) for n, line in enumerate(lines, 1) if not line.lstrip().startswith("#")]
+    return [
+        (n, line)
+        for n, line in enumerate(lines, 1)
+        if not line.lstrip("\ufeff").lstrip().startswith("#")
+    ]
 
 
 def _uses(lines: list[str]) -> list[tuple[int, str, str | None]]:
@@ -69,8 +85,36 @@ def _uses(lines: list[str]) -> list[tuple[int, str, str | None]]:
     return found
 
 
-def _problems(name: str, lines: list[str]) -> list[str]:
+def _non_canonical(name: str, lines: list[str]) -> list[str]:
+    """The spellings refused rather than read: a reader that cannot be sure fails closed."""
     problems = []
+    code = _code(lines)
+    for index, (number, line) in enumerate(code):
+        if EXPLICIT_KEY.match(line):
+            problems.append(f"{name}:{number}: an explicit `?` key is not read")
+        for quoted in DOUBLE_QUOTED.finditer(line):
+            if "\\" in quoted["body"]:
+                problems.append(f"{name}:{number}: an escape in a double-quoted scalar is not read")
+        for empty in EMPTY_KEY.finditer(line):
+            following = code[index + 1][1] if index + 1 < len(code) else ""
+            if empty["key"] == "container" and BLOCK_IMAGE.match(following):
+                continue
+            problems.append(f"{name}:{number}: `{empty['key']}` has no value on its own line")
+    return problems
+
+
+def _local_target(ref: str, root: Path) -> Path | None:
+    target = (root / ref).resolve()
+    if root.resolve() not in (target, *target.parents):
+        return None
+    for candidate in (target, target / "action.yml", target / "action.yaml"):
+        if candidate.is_file() and candidate in {path.resolve() for path in _files(root)}:
+            return candidate
+    return None
+
+
+def _problems(name: str, lines: list[str], root: Path = REPOSITORY) -> list[str]:
+    problems = _non_canonical(name, lines)
     uses = _uses(lines)
     seen = {ref for _, ref, _ in uses}
     for number, line in _code(lines):
@@ -80,6 +124,8 @@ def _problems(name: str, lines: list[str]) -> list[str]:
     for number, ref, note in uses:
         where = f"{name}:{number}: {ref}"
         if ref.startswith("./"):
+            if _local_target(ref, root) is None:
+                problems.append(f"{where} names a local action that is not among the files read")
             continue
         pinned = PINNED.fullmatch(ref)
         if not pinned:
@@ -136,6 +182,68 @@ def test_the_guard_catches_every_planted_form() -> None:
         assert _problems("p.yml", [line]), f"FAIL not caught: {label}"
     assert _problems("p.yml", ["    container: python:3.12-slim@sha256:" + "a" * 64]) == []
     assert _problems("p.yml", ["      # - uses: actions/checkout@v4"]) == []
+
+
+def test_the_guard_refuses_the_spellings_it_does_not_read() -> None:
+    head = ["jobs:", "  a:"]
+    plants = {
+        "image on the next line": [*head, "    container:", "      python:3.12-slim"],
+        "service image on the next line": [
+            *head,
+            "    services:",
+            "      db:",
+            "        image:",
+            "          postgres:16",
+        ],
+        "escaped line break in a value": [
+            "      - uses:",
+            '          "actions/checkout\\',
+            '          @v4"',
+        ],
+        "escaped key and value": ['      - "u\\x73es": "actions/checkout\\x40v4"'],
+        "explicit key": ["      - ? uses", '        : "actions/checkout\\x40v4"'],
+        "explicit plain key": ["      - ? uses", "        : actions/checkout@v4"],
+        "escaped image key": [*head, '    container: {"im\\x61ge": python:3.12-slim}'],
+        "explicit image key": [
+            *head,
+            "    container:",
+            "      ? image",
+            "      : python:3.12-slim",
+        ],
+        "folded value": ["      - uses: >-", "          actions/checkout@v4"],
+        "folded image": [*head, "    container: >-", "      python:3.12-slim"],
+        "image alias": [*head, "    container: *img"],
+        "uses alias": ["      - uses: *co"],
+        "uses on the next line": ["      - uses:", "          actions/checkout@v4"],
+        "flow mapping over lines": [
+            "      - {",
+            "          uses:",
+            "            actions/checkout@v4",
+            "        }",
+        ],
+        "container block without an image line": [
+            *head,
+            "    container:",
+            "      options: --user 0",
+        ],
+    }
+    for label, lines in plants.items():
+        assert _problems("p.yml", lines), f"FAIL not caught: {label}"
+    accepted = [*head, "    container:", "      image: python:3.12-slim@sha256:" + "a" * 64]
+    assert _problems("p.yml", accepted) == []
+
+
+def test_a_local_action_must_be_one_of_the_files_read(tmp_path: Path) -> None:
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    use = ["      - uses: ./tools/setup"]
+    assert _problems("p.yml", use, tmp_path), "FAIL a local action that does not exist"
+    (tmp_path / "tools" / "setup").mkdir(parents=True)
+    action = tmp_path / "tools" / "setup" / "action.yml"
+    action.write_text("runs:\n  steps:\n    - uses: actions/checkout@v4\n", encoding="utf-8")
+    assert _problems("p.yml", use, tmp_path) == []
+    assert _problems(action.name, action.read_text().splitlines(), tmp_path), "FAIL not read"
+    assert action in _files(tmp_path)
+    assert _problems("p.yml", ["      - uses: ./../outside"], tmp_path)
 
 
 def test_the_guard_reads_yaml_and_composite_actions(tmp_path: Path) -> None:
