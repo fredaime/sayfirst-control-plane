@@ -6,9 +6,10 @@ agents: a local control plane that a program asks before an effect.** The
 daemon answers allow, deny or suspend from a policy file a person can read,
 over a Unix socket that learns who is asking from the kernel; a suspension
 waits for an approval — which a governed program can give itself in every
-deployment this version provides — and every decision lands in a hash-chained
-record that an offline check finds consistent with itself, not authentic or
-complete. No cloud account, no token, no port. Its command line is
+deployment this version provides — and every decision is kept in the decision
+store, with a hash-chained record beside it that an offline check finds
+consistent with itself — not authentic, not complete: in this version the chain
+can lack a decision without a declared gap. No cloud account, no token, no port. Its command line is
 [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)

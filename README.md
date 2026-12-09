@@ -6,9 +6,10 @@ agents: a local control plane that a program asks before an effect.** The
 daemon answers allow, deny or suspend from a policy file a person can read,
 over a Unix socket that learns who is asking from the kernel; a suspension
 waits for an approval — which a governed program can give itself in every
-deployment this version provides — and every decision lands in a hash-chained
-record that an offline check finds consistent with itself, not authentic or
-complete. No cloud account, no token, no port. Its command line is
+deployment this version provides — and every decision is kept in the decision
+store, with a hash-chained record beside it that an offline check finds
+consistent with itself — not authentic, not complete: in this version the chain
+can lack a decision without a declared gap. No cloud account, no token, no port. Its command line is
 [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)
@@ -38,10 +39,14 @@ anything that matters: *may I do this, with these arguments, as this account?*
   — from a policy file a person can read.
 - It listens on a Unix socket and nowhere else, and it learns who is asking
   from the kernel's own peer credentials. No token, no port, nothing to leak.
-- A suspension is a wait for a person. One command ends it, once; the same
+- A suspension is a wait for an approval, which a governed program can give
+  itself in this version. One command ends it, once; the same
   question asked again is allowed — or denied with the reason the person gave.
-- Every decision lands in a hash-chained record that a third party can read
-  back and check offline, with the contract distribution alone, no daemon.
+- Every decision is kept in the decision store, and a hash-chained record that a
+  third party can read back and check offline, with the contract distribution
+  alone, no daemon, is kept beside it. In this version the chain can lack a
+  decision without a declared gap, and the check finds a bundle consistent with
+  itself, not authentic or complete.
 - "Could not ask" is an answer of its own, never written as denied and never
   as allowed.
 
@@ -166,7 +171,7 @@ left running and its record kept, and `down` says so and exits 1;
 The client's
 [`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md)
 walks the whole of it: an allow, a denial by changing one word of the policy, a
-suspension and the person who ends it, the proof, and the chain read back. Every
+suspension and the person who ends it, the check, and the chain read back. Every
 command on it was run, in that order, before it was written down. Those three
 commands are those of 0.3.3, and every distribution they install is on the
 index (the section above). A deployment of your own goes on using
