@@ -25,10 +25,10 @@ the other.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Final
+from typing import Any, Final
 
 from sayfirst_contract.decisions import Decision
 
@@ -39,6 +39,7 @@ from ..domain.evidence_chain import (
     EvidenceRecord,
     Principal,
     UnreadableEntry,
+    canonical_json,
     core_owned_entry,
 )
 from ..domain.foreign import core_owned, core_owned_instant
@@ -49,6 +50,14 @@ from ..ports.recovery_journal import JournalRecord, RecoveryJournal
 
 GAP_ID_BOUND: Final = 8192
 """At most this many decisions per marker; a larger loss is several markers."""
+
+GAP_BODY_BYTE_BOUND: Final = 262_144
+"""At most this many bytes of canonical body per marker: half of the largest
+entry the file store writes, so the envelope and the hash beside the body
+always fit, and a larger loss is several markers."""
+
+_GAP_BODY_OVERHEAD: Final = 512
+"""The canonical bytes of a gap body besides its two lists, generously."""
 
 POSSIBLY_LOST_KINDS: Final = ("effect", "grade", "composition", "gap")
 #: What a value read out of a stored file can raise on its way through a
@@ -262,22 +271,16 @@ class RecoveryWriter:
             entries = [core_owned_entry(item) for item in damage.readable]
             whole = False
         try:
+            # The losses of a dead life are declared or the start fails saying
+            # why: nothing here is caught but an authority that cannot be read.
             for record in self._open_records(scope):
                 if record.epoch_id == self.recording_epoch:
                     continue  # this life's own epoch, open on purpose
                 entries = self._reconcile_epoch(scope, record, entries)
-            report = self._compare(scope, entries) if whole else ReconciliationReport.not_run(scope)
-        except DecisionStoreUnavailable:
-            report = ReconciliationReport.not_run(scope)
-        except _STORED_VALUE_ERRORS as error:
-            # The store declares every chain line it cannot read, so no stored
-            # value should get here. One that does ends this comparison as an
-            # absence said so, named by its kind only — its text is the file's
-            # — and never as a start refused over a line of a chain (S8).
-            self.unreadable[scope] = (
-                f"scope {scope!r}: the reconciliation met a stored value it cannot read "
-                f"({type(error).__name__})"
+            report = (
+                self._compared(scope, entries) if whole else ReconciliationReport.not_run(scope)
             )
+        except DecisionStoreUnavailable:
             report = ReconciliationReport.not_run(scope)
         self.reports[scope] = report
         return report
@@ -365,31 +368,28 @@ class RecoveryWriter:
             ),
             key=lambda envelope: envelope.position,
         )
-        for start in range(0, len(missing), GAP_ID_BOUND):
-            chunk = missing[start : start + GAP_ID_BOUND]
-            instants = sorted(item.decision.decided_at for item in chunk)
+        for body in unflushed_chunks(missing, epoch_id):
             self._grade_first(scope)
-            gap = self._append(
-                scope,
-                "gap",
-                {
-                    "reason": "unflushed",
-                    "count": len(chunk),
-                    "first_at": _render(instants[0]),
-                    "last_at": _render(instants[-1]),
-                    "kinds": {"effect": len(chunk)},
-                    "decision_ids": [item.decision.decision_ref for item in chunk],
-                    "decision_positions": [
-                        {"store_id": item.store_id, "position": item.position} for item in chunk
-                    ],
-                    "accounting": "decision",
-                    "recording_epoch": epoch_id,
-                },
-            )
-            entries.append(gap)
+            entries.append(self._append(scope, "gap", body))
         return entries
 
     # -- compare contents (S8) -----------------------------------------------------------
+
+    def _compared(self, scope: str, entries: Sequence[EvidenceEntry]) -> ReconciliationReport:
+        """The comparison, or `not_run` naming the kind of a stored value it could not read.
+
+        Only the comparison is covered: it declares nothing and appends
+        nothing, so ending it as an absence said so loses no declaration. The
+        value is named by its kind only, because its text is the file's.
+        """
+        try:
+            return self._compare(scope, entries)
+        except _STORED_VALUE_ERRORS as error:
+            self.unreadable[scope] = (
+                f"scope {scope!r}: the comparison of contents met a stored value it cannot "
+                f"read ({type(error).__name__})"
+            )
+            return ReconciliationReport.not_run(scope)
 
     def _compare(self, scope: str, entries: Sequence[EvidenceEntry]) -> ReconciliationReport:
         # The authority is walked once, before any count exists, so a scope it
@@ -479,6 +479,48 @@ class RecoveryWriter:
         return tuple(
             core_owned_entry(item) for item in self.chain.read_range(scope, from_sequence=1)
         )
+
+
+def unflushed_chunks(missing: Sequence[Any], epoch_id: str) -> Iterator[dict[str, object]]:
+    """The bodies of the `unflushed` gaps naming `missing`, in order, each decision once.
+
+    A gap names at most `GAP_ID_BOUND` decisions and its body is at most
+    `GAP_BODY_BYTE_BOUND` bytes, whatever the decisions' names: a gap larger
+    than an entry may be is a loss no store can record, and the loss it was
+    to declare would then be declared nowhere (C4, article 10).
+    """
+    chunk: list[Any] = []
+    size = _GAP_BODY_OVERHEAD + len(canonical_json(epoch_id))
+    for item in missing:
+        cost = (
+            len(canonical_json(item.decision.decision_ref))
+            + len(canonical_json({"store_id": item.store_id, "position": item.position}))
+            + 2
+        )
+        if chunk and (len(chunk) >= GAP_ID_BOUND or size + cost > GAP_BODY_BYTE_BOUND):
+            yield _unflushed_body(chunk, epoch_id)
+            chunk, size = [], _GAP_BODY_OVERHEAD + len(canonical_json(epoch_id))
+        chunk.append(item)
+        size += cost
+    if chunk:
+        yield _unflushed_body(chunk, epoch_id)
+
+
+def _unflushed_body(chunk: Sequence[Any], epoch_id: str) -> dict[str, object]:
+    instants = sorted(item.decision.decided_at for item in chunk)
+    return {
+        "reason": "unflushed",
+        "count": len(chunk),
+        "first_at": _render(instants[0]),
+        "last_at": _render(instants[-1]),
+        "kinds": {"effect": len(chunk)},
+        "decision_ids": [item.decision.decision_ref for item in chunk],
+        "decision_positions": [
+            {"store_id": item.store_id, "position": item.position} for item in chunk
+        ],
+        "accounting": "decision",
+        "recording_epoch": epoch_id,
+    }
 
 
 def _written_by_recovery(entry: EvidenceEntry) -> bool:

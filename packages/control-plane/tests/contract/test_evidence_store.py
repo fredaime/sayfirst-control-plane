@@ -19,6 +19,7 @@ from sayfirst_control_plane.domain.evidence_chain import (
     UnreadableEntry,
     canonical_json,
     chained,
+    chained_after_unreadable,
     entry_to_document,
     verify,
 )
@@ -497,3 +498,87 @@ def test_an_append_to_an_intact_chain_reads_its_tail_and_not_the_whole_file(
     assert again.append(record()).sequence == 51
     os.utime(again.location().scope_path("local"))  # type: ignore[arg-type]
     assert again.append(record()).sequence == 52
+
+
+def _forged(sequence: int) -> bytes:
+    """A line whose own hash recomputes at any sequence: the recipe takes no key."""
+    entry = chained_after_unreadable(record(), position=sequence - 1, stored=b"x")
+    return canonical_json(entry_to_document(entry))
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_two_last_lines_given_lower_sequences_do_not_place_the_next_append(
+    tmp_path: Path, warm: bool
+) -> None:
+    """The tail alone is no proof of where the chain stands: the append lands where it is read."""
+    store = FileEvidenceStore(tmp_path / "pair", clock=FixedClock())
+    target, _ = _chain_of(store, 40)
+    if warm:
+        store.read_range("local", from_sequence=1)
+    lines = target.read_bytes().splitlines()
+    lines[-2] = lines[-2].replace(b'"sequence":39', b'"sequence":2')
+    lines[-1] = lines[-1].replace(b'"sequence":40', b'"sequence":3')
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    later = [store.append(record()) for _ in range(3)]
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 39
+    assert [entry.sequence for entry in later] == [41, 42, 43]
+    assert {e.entry_hash for e in later} <= {e.entry_hash for e in raised.value.readable}
+
+
+def test_a_principal_nested_past_what_the_core_rebuilds_is_no_entry(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "via", clock=FixedClock())
+    target, entries = _chain_of(store, 4)
+    lines = target.read_bytes().splitlines()
+    via: dict[str, object] = {"kind": "user", "id": "x", "via": []}
+    for _ in range(300):
+        via = {"kind": "user", "id": "x", "via": [via]}
+    document = json.loads(lines[2])
+    document["principal"] = via
+    lines[2] = canonical_json(document)
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    fifth = store.append(record())
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 3
+    assert raised.value.readable == (entries[0], entries[1], entries[3], fifth)
+
+
+def test_a_forged_entry_at_the_bound_is_not_placed_and_nothing_is_written_past_it(
+    tmp_path: Path,
+) -> None:
+    """An entry no successor could follow is declared; every append stays readable."""
+    store = FileEvidenceStore(tmp_path / "bound", clock=FixedClock())
+    target, _ = _chain_of(store, 3)
+    with target.open("ab") as stream:
+        stream.write(_forged(2**53 - 1) + b"\n")
+
+    later = [store.append(record()) for _ in range(2)]
+
+    assert [entry.sequence for entry in later] == [5, 6]
+    assert store.latest_sequence("local") == 6
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 4
+    assert {e.entry_hash for e in later} <= {e.entry_hash for e in raised.value.readable}
+
+
+def test_a_forged_jump_in_the_middle_does_not_hide_the_appends_after_it(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "jump", clock=FixedClock())
+    target, _ = _chain_of(store, 12)
+    store.read_range("local", from_sequence=1)
+    lines = target.read_bytes().splitlines()
+    target.write_bytes(b"\n".join([*lines[:5], _forged(10**9), *lines[5:]]) + b"\n")
+
+    later = [store.append(record()) for _ in range(3)]
+
+    try:
+        served = store.read_range("local", from_sequence=1)
+    except UnreadableEntry as damage:
+        served = damage.readable
+    assert {e.entry_hash for e in later} <= {e.entry_hash for e in served}

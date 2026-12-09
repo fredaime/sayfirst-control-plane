@@ -36,24 +36,26 @@ that this file does not announce under its own release fails the packaging test.
   the deployer, under the dates Regulation (EU) 2026/1744 set, and keeps the
   constitution's article numbers apart from the Act's.
 - A line of an evidence chain that cannot be read as an entry — not JSON, not
-  UTF-8, not an entry, an entry of another scope, a sequence past 2^53 − 1, an
-  instant the daemon cannot take in UTC — or an entry that is not where it
-  says it is, is now a break the daemon declares, as a line whose hash does
-  not recompute already was; so are bytes after the last newline longer than
-  any entry, which are kept and ended with a newline. Where the chain stands
-  moves only with an entry it can place, so one such line hides none of the
-  entries after it. The store records after the line, at the next sequence,
-  naming a line it cannot place by the SHA-256 of its bytes, and reads only the
-  last two lines of an intact chain to append; every evidence read or export
-  over the line answers `broken_at` at its position, beside the entries on both
-  sides of it; and a start over such a chain serves, names the file and the line
-  on standard error, closes the epochs a dead process left open and names their
-  decisions without a readable effect in an `unflushed` gap, and reports that
-  scope's reconciliation `not_run`, as it does for a stored value the
-  comparison cannot read. The policy archive answers `absent` for a version
-  that is not a digest. A line of the decision store or of the recovery journal
-  nested deeper than the JSON parser descends is read as the malformed line it
-  is, like any other.
+  UTF-8, not an entry, an entry of another scope, a sequence past 2^53 − 1, a
+  delegated principal or an instant the daemon cannot take as its own — or an
+  entry that is not where it says it is, is now a break the daemon declares, as
+  a line whose hash does not recompute already was; so are bytes after the
+  last newline longer than any entry, which are kept and ended with a newline.
+  Where the chain stands moves only with an entry it can place, so a line whose
+  sequence was altered hides none of the entries after it, and nothing the
+  daemon writes lies past what its reader admits. The store records after the
+  line, at the next sequence, naming a line it cannot place by the SHA-256 of
+  its bytes, and places an append from what it last read or wrote while the
+  file is unchanged; every evidence read or export over the line answers
+  `broken_at` at its position, beside the entries on both sides of it; and a
+  start over such a chain serves, names the file and the line on standard
+  error, closes the epochs a dead process left open and names their decisions
+  without a readable effect in `unflushed` gaps, and reports that scope's
+  reconciliation `not_run`. An `unflushed` gap is split so that each fits the
+  bound of an entry. The policy archive answers `absent` for a version that is
+  not a digest. A line of the decision store or of the recovery journal nested
+  deeper than the JSON parser descends is read as the malformed line it is,
+  like any other.
 
 ## 0.3.3
 
