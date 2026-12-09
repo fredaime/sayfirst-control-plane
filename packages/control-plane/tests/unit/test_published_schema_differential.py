@@ -843,7 +843,7 @@ def test_the_differential_catches_a_checker_blind_to_one_keyword(
     monkeypatch.setattr(
         published_schema,
         "domain_schema",
-        lambda name: _without(domain_schema(name), keyword),
+        lambda name, generation=None: _without(domain_schema(name, generation), keyword),
     )
     found = {
         case
@@ -1049,8 +1049,8 @@ def _checker_against(schema: Mapping[str, object], document: object) -> bool | s
     """What the checker says about `document`, with `schema` published under a name."""
     real = published_schema.domain_schema
 
-    def planted(asked: str) -> Mapping[str, object]:
-        return dict(schema) if asked == "planted" else real(asked)
+    def planted(asked: str, generation: int | None = None) -> Mapping[str, object]:
+        return dict(schema) if asked == "planted" else real(asked, generation)
 
     published_schema.domain_schema = planted  # type: ignore[assignment]
     try:

@@ -58,12 +58,18 @@ def test_the_contract_artifacts_load_from_an_installed_wheel(tmp_path: Path) -> 
     )
     program = """
 import hashlib
-from sayfirst_contract.artifacts import BINDING_ARTIFACTS, DOMAIN_ARTIFACTS, artifact, load_json
+from sayfirst_contract.artifacts import (
+    BINDING_ARTIFACTS, DOMAIN_ARTIFACTS, FROZEN_GENERATIONS, artifact,
+    frozen_generation_failures, load_json,
+)
 from sayfirst_contract.generation import CONTRACT_GENERATION
 digests = load_json("digests.json")["artifacts"]
 for relative in (*DOMAIN_ARTIFACTS, *BINDING_ARTIFACTS):
     actual = hashlib.sha256(artifact(*relative.split("/")).read_bytes()).hexdigest()
     assert actual == digests[relative]
+assert FROZEN_GENERATIONS
+for generation in FROZEN_GENERATIONS:
+    assert frozen_generation_failures(generation) == (), generation
 print(CONTRACT_GENERATION)
 """
     result = _run(str(interpreter), "-I", "-c", program, cwd=tmp_path)

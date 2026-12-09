@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from .artifacts import artifact, domain_schema
+from .artifacts import artifact, current_generation, domain_schema
 from .decisions import DecisionAsk
 from .grants import GrantUse
 
@@ -102,6 +102,12 @@ class Scenario:
     expect: Expect
     then: Then | None
     raw: Mapping[str, object]
+    #: The generation whose scenario set this scenario belongs to, and so the
+    #: generation a client replaying it speaks: each published generation
+    #: carries its own set, and a scenario is the arbiter of that generation
+    #: only (article 13). `None` for a set read from a file outside the
+    #: distribution, which belongs to no generation this distribution names.
+    generation: int | None = None
 
     def binds_server(self) -> bool:
         return self.binds in (Binds.SERVER, Binds.BOTH)
@@ -119,7 +125,7 @@ def _grant_use(name: str, value: object) -> str | None:
     return value
 
 
-def _parse_scenario(name: str, raw: object) -> Scenario:
+def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Scenario:
     if not isinstance(raw, dict):
         raise ContractDefect(f"scenario {name!r} must be an object")
     required = {"binds", "article", "given", "ask", "expect"}
@@ -195,7 +201,7 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
             )
         # A scripted answer names published response members and nothing else;
         # an unknown *value* stays legal, since a client must read it as unknown.
-        answered = domain_schema("decision-result")["properties"]
+        answered = domain_schema("decision-result", generation)["properties"]
         unknown_answers = set(server_raw["answers"]) - set(answered)
         if unknown_answers:
             raise ContractDefect(
@@ -264,23 +270,36 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
         ),
         then=then,
         raw=raw,
+        generation=generation,
     )
     if not scenario.expect.members():
         raise ContractDefect(f"scenario {name!r} must assert at least one observable")
     return scenario
 
 
-def load_scenarios(path: Path | None = None) -> Mapping[str, Scenario]:
-    """Load the shipped scenarios, refusing any entry that omits its binding."""
-    raw = (
-        path.read_text(encoding="utf-8")
-        if path is not None
-        else artifact("domain", "golden-scenarios.json").read_text(encoding="utf-8")
-    )
+def load_scenarios(
+    path: Path | None = None, *, generation: int | None = None
+) -> Mapping[str, Scenario]:
+    """Load the shipped scenarios, refusing any entry that omits its binding.
+
+    Each published generation carries its own set; `generation` names which,
+    and the current one is read when it names none.
+    """
+    if path is not None:
+        raw = path.read_text(encoding="utf-8")
+    else:
+        if generation is None:
+            generation = current_generation()
+        raw = artifact("domain", "golden-scenarios.json", generation=generation).read_text(
+            encoding="utf-8"
+        )
     document = json.loads(raw)
     if not isinstance(document, dict) or not isinstance(document.get("scenarios"), dict):
         raise ContractDefect("scenario document must contain a scenarios object")
-    return {name: _parse_scenario(name, value) for name, value in document["scenarios"].items()}
+    return {
+        name: _parse_scenario(name, value, generation)
+        for name, value in document["scenarios"].items()
+    }
 
 
 def schema_examples() -> Mapping[str, Mapping[str, object]]:

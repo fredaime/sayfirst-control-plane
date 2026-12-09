@@ -32,8 +32,10 @@ from sayfirst_contract.artifacts import (
     DOMAIN_ARTIFACTS,
     DOMAIN_DOCUMENTS,
     DOMAIN_SCHEMAS,
+    FROZEN_GENERATIONS,
     artifact,
     domain_schema,
+    frozen_generation_files,
     load_json,
 )
 from sayfirst_contract.client import Answered
@@ -56,12 +58,19 @@ def _contract_files() -> set[str]:
 
 
 def test_every_artefact_is_listed() -> None:
-    """Article 13: every one of at least ten published artefacts is classified."""
+    """Article 13: every one of at least ten published artefacts is classified.
+
+    An earlier generation's files are classified by its frozen tree, which
+    `test_frozen_generations.py` holds to its pin.
+    """
     expected = (
         set(DOMAIN_ARTIFACTS) | set(DOMAIN_DOCUMENTS) | set(BINDING_ARTIFACTS) | {"digests.json"}
     )
     assert len(expected) >= 12
-    assert _contract_files() == expected
+    frozen = {
+        name for generation in FROZEN_GENERATIONS for name in frozen_generation_files(generation)
+    }
+    assert _contract_files() == expected | frozen
 
 
 def test_the_pinned_generation_matches_the_marker() -> None:
