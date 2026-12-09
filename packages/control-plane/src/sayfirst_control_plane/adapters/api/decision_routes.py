@@ -42,8 +42,12 @@ def _instant(value: datetime) -> str:
 
 
 class _SignalWriter:
-    def __init__(self, connection: socket.socket) -> None:
+    def __init__(self, connection: socket.socket, generation: int = CONTRACT_GENERATION) -> None:
         self.connection = connection
+        #: The generation of the request this connection's answer is to. A
+        #: grant's signals are part of that answer, so they speak it too
+        #: (article 13).
+        self.generation = generation
         self._lock = Lock()
         self._stream_started = False
 
@@ -132,7 +136,7 @@ class _SignalWriter:
             signal.policy_version,
             _instant(signal.at),
             PublishedGrantEndReason(signal.reason.value) if signal.reason is not None else None,
-            CONTRACT_GENERATION,
+            self.generation,
         ).to_document()
         self.event(signal.kind.value, document)
         if signal.kind is SignalKind.GRANT_ENDED:
@@ -164,7 +168,7 @@ class DecisionRoutes:
         is outside the selector: the binding publishes one media type for it.
         """
         signal_channel = selects_stream(accept)
-        writer = _SignalWriter(connection)
+        writer = _SignalWriter(connection, question.generation)
 
         def deliver(answer: DecisionAnswer) -> None:
             writer.start_stream()
@@ -198,16 +202,26 @@ class DecisionRoutes:
         scope: str,
         decision_ref: str,
         connection: socket.socket,
+        generation: int = CONTRACT_GENERATION,
     ) -> Decision | Problem:
-        writer = _SignalWriter(connection)
+        """One recorded decision, answered in the generation the READ asked in.
+
+        The record keeps the generation its ask was made in, and that is not
+        the generation of this answer: a reader of one generation reading a
+        decision asked in another is answered in its own, or it would refuse
+        every record another generation wrote (article 13).
+        """
+        writer = _SignalWriter(connection, generation)
         try:
             answer = self.decisions.decisions.get(scope, decision_ref)
         except ScopeRequired:
-            problem = self._problem(ProblemCode.SCOPE_REQUIRED, "scope is required")
+            problem = self._problem(ProblemCode.SCOPE_REQUIRED, "scope is required", generation)
             writer.document(problem.to_document(), status=400)
             return problem
         if answer is None:
-            problem = self._problem(ProblemCode.DECISION_NOT_FOUND, "decision is not known")
+            problem = self._problem(
+                ProblemCode.DECISION_NOT_FOUND, "decision is not known", generation
+            )
             writer.document(problem.to_document(), status=404)
             return problem
         try:
@@ -218,7 +232,7 @@ class DecisionRoutes:
             decision = core_owned_decision(answer)
         except ForeignValueRefused:
             problem = self._problem(
-                ProblemCode.INTERNAL, "the decision authority answered no decision"
+                ProblemCode.INTERNAL, "the decision authority answered no decision", generation
             )
             writer.document(problem.to_document(), status=500)
             return problem
@@ -244,12 +258,15 @@ class DecisionRoutes:
         # acted is not here and is not added: that is on the approval record,
         # which `read_approval` serves, and which this reference names.
         document.pop("grant", None)
+        document["contract_generation"] = generation
         writer.document(document)
         return decision
 
-    def read_policy_status(self, connection: socket.socket):  # type: ignore[no-untyped-def]
+    def read_policy_status(  # type: ignore[no-untyped-def]
+        self, connection: socket.socket, generation: int = CONTRACT_GENERATION
+    ):
         status = self.decisions.policy.status()
-        writer = _SignalWriter(connection)
+        writer = _SignalWriter(connection, generation)
         writer.document(
             PublishedPolicyStatus(
                 status.authority,
@@ -262,15 +279,15 @@ class DecisionRoutes:
                     status.projection.policy_version,
                     status.projection.in_step,
                 ),
-                CONTRACT_GENERATION,
+                generation,
                 {},
             ).to_document()
         )
         return status
 
     @staticmethod
-    def _problem(code: ProblemCode, message: str) -> Problem:
-        return Problem(code, message, problem_retryable(code), CONTRACT_GENERATION)
+    def _problem(code: ProblemCode, message: str, generation: int = CONTRACT_GENERATION) -> Problem:
+        return Problem(code, message, problem_retryable(code), generation)
 
     @staticmethod
     def _problem_status(problem: Problem) -> int:

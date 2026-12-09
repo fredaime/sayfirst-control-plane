@@ -266,10 +266,16 @@ class SocketClient:
         *,
         expected_uid: int,
         timeout: float = 5.0,
+        generation: int = CONTRACT_GENERATION,
     ) -> None:
         self.socket_path = socket_path
         self.expected_uid = expected_uid
         self.timeout = timeout
+        #: The generation this client speaks: sent on every request that
+        #: declares one and expected back in every answer (article 13). The
+        #: one this distribution pins unless a caller names another it serves,
+        #: as a replay of an earlier generation's scenarios does.
+        self.generation = generation
         self._operations = _published_operations()
 
     def _operation(self, name: str) -> _Operation:
@@ -374,8 +380,7 @@ class SocketClient:
         if not generation_is_readable:
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response echoed contract generation {generation!r}, expected "
-                f"{CONTRACT_GENERATION}",
+                f"response echoed contract generation {generation!r}, expected {self.generation}",
                 generation=None,
             )
         if status != 200:
@@ -387,12 +392,12 @@ class SocketClient:
             # from the column below like every other published code.
             if (
                 problem.code is not ProblemCode.GENERATION_UNSUPPORTED
-                and generation != CONTRACT_GENERATION
+                and generation != self.generation
             ):
                 return _client_problem(
                     ProblemCode.GENERATION_UNSUPPORTED,
                     f"response echoed contract generation {generation!r}, expected "
-                    f"{CONTRACT_GENERATION}",
+                    f"{self.generation}",
                     generation=generation,
                 )
             # The class is the registry's, read once for both clients of this
@@ -401,11 +406,10 @@ class SocketClient:
             if problem_class_of(problem) == "could_not_ask":
                 return CouldNotAsk(problem)
             return Refused(problem)
-        if not accept_server_generation and generation != CONTRACT_GENERATION:
+        if not accept_server_generation and generation != self.generation:
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response echoed contract generation {generation!r}, expected "
-                f"{CONTRACT_GENERATION}",
+                f"response echoed contract generation {generation!r}, expected {self.generation}",
                 generation=generation,
             )
         try:
@@ -437,7 +441,7 @@ class SocketClient:
         return self._read(
             operation.method,
             operation.target(),
-            ask.to_document(CONTRACT_GENERATION),
+            ask.to_document(self.generation),
             read_decision,
             accept=self.DECISION_ACCEPT,
         )  # type: ignore[return-value]
@@ -467,7 +471,7 @@ class SocketClient:
             connection.request(
                 operation.method,
                 operation.target(),
-                body=json.dumps(ask.to_document(CONTRACT_GENERATION)),
+                body=json.dumps(ask.to_document(self.generation)),
                 headers={
                     "Accept": self.DECISION_ACCEPT,
                     "Content-Type": DOCUMENT_MEDIA_TYPE,
@@ -535,7 +539,7 @@ class SocketClient:
 
     def read_approval(self, scope: str, approval_ref: str) -> Result[Approval]:
         operation = self._operation("read_approval")
-        query = urlencode({"contract_generation": CONTRACT_GENERATION, "scope": scope})
+        query = urlencode({"contract_generation": self.generation, "scope": scope})
         target = operation.target(approval_ref=quote(approval_ref, safe=""))
         return self._read(  # type: ignore[return-value]
             operation.method, f"{target}?{query}", None, Approval.from_document
@@ -544,7 +548,7 @@ class SocketClient:
     def read_decision(self, scope: str, decision_ref: str) -> Result[Decision]:
         """Read a recorded decision in the requested scope."""
         operation = self._operation("read_decision")
-        query = urlencode({"contract_generation": CONTRACT_GENERATION, "scope": scope})
+        query = urlencode({"contract_generation": self.generation, "scope": scope})
         target = operation.target(decision_ref=quote(decision_ref, safe=""))
         return self._read(  # type: ignore[return-value]
             operation.method, f"{target}?{query}", None, read_decision
@@ -553,7 +557,7 @@ class SocketClient:
     def read_policy_status(self) -> Result[PolicyStatus]:
         """Read the daemon's current policy status."""
         operation = self._operation("read_policy_status")
-        query = urlencode({"contract_generation": CONTRACT_GENERATION})
+        query = urlencode({"contract_generation": self.generation})
         return self._read(  # type: ignore[return-value]
             operation.method, f"{operation.target()}?{query}", None, PolicyStatus.from_document
         )
@@ -565,7 +569,7 @@ class SocketClient:
         operation = self._operation("read_evidence")
         query = urlencode(
             [
-                ("contract_generation", CONTRACT_GENERATION),
+                ("contract_generation", self.generation),
                 ("from_sequence", from_sequence),
                 ("page_size", page_size),
             ]
@@ -579,7 +583,7 @@ class SocketClient:
         """Read one bounded export bundle; continue from its `next_from` if needed."""
         operation = self._operation("export_evidence")
         members = [
-            ("contract_generation", CONTRACT_GENERATION),
+            ("contract_generation", self.generation),
             ("from_sequence", from_sequence),
         ]
         if to_sequence is not None:
@@ -596,13 +600,12 @@ class SocketClient:
         if status != 200:
             return self._interpret(status, payload, lambda d: d)  # type: ignore[return-value]
         version = payload.get("contract_version")
-        if version != str(CONTRACT_GENERATION):
+        if version != str(self.generation):
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response carries contract version {version!r}, expected "
-                f"{str(CONTRACT_GENERATION)!r}",
+                f"response carries contract version {version!r}, expected {str(self.generation)!r}",
             )
-        return Answered(payload, CONTRACT_GENERATION)
+        return Answered(payload, self.generation)
 
     def resolve_approval(self, resolution: ApprovalResolution) -> Result[Approval]:
         operation = self._operation("resolve_approval")
@@ -610,7 +613,7 @@ class SocketClient:
         return self._read(
             operation.method,
             target,
-            resolution.to_document(CONTRACT_GENERATION),
+            resolution.to_document(self.generation),
             Approval.from_document,
         )  # type: ignore[return-value]
 

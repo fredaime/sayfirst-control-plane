@@ -152,9 +152,10 @@ class NegotiatedClient:
         self._status: Result[Status] = client.read_status()
         self._blocked = None
         if isinstance(self._status, Answered):
-            problem = negotiate_generation(
-                self._status.value.supported_generations, CONTRACT_GENERATION
-            )
+            # The generation the wrapped client speaks, which is the pinned one
+            # unless it was built to speak another this distribution serves.
+            spoken = getattr(client, "generation", CONTRACT_GENERATION)
+            problem = negotiate_generation(self._status.value.supported_generations, spoken)
             if problem is not None:
                 self._blocked = CouldNotAsk(problem)
         elif isinstance(self._status, Refused):

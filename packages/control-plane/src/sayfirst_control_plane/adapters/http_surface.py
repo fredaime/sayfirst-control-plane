@@ -17,6 +17,7 @@ import socket
 import time
 from contextlib import suppress
 from datetime import UTC, datetime
+from functools import cache
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Final
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -188,8 +189,15 @@ _MAX_REFUSAL_DETAIL: Final[int] = 120
 _ASK_SCHEMA: Final[str] = "decision-ask-request"
 """The published schema an ask is judged by, read rather than restated."""
 
-_ASK_MEMBERS: Final[frozenset[str]] = frozenset(domain_schema(_ASK_SCHEMA)["properties"])  # type: ignore[arg-type]
-"""Every member generation one defines on a decision request, from the schema.
+
+@cache
+def _members(schema: str, generation: int | None = None) -> frozenset[str]:
+    """Every member a generation defines on one request, read from its schema."""
+    return frozenset(domain_schema(schema, generation)["properties"])  # type: ignore[arg-type]
+
+
+_ASK_MEMBERS: Final[frozenset[str]] = _members(_ASK_SCHEMA)
+"""Every member the current generation defines on a decision request, from the schema.
 
 Article 13: a client never sends a request member its generation does not
 define, so a member this generation does not carry is refused by the code the
@@ -200,8 +208,8 @@ be one this route quietly refuses."""
 _RESOLVE_SCHEMA: Final[str] = "approval-resolve-request"
 """The published schema one person's act is judged by, read rather than restated."""
 
-_RESOLVE_MEMBERS: Final[frozenset[str]] = frozenset(domain_schema(_RESOLVE_SCHEMA)["properties"])  # type: ignore[arg-type]
-"""Every member generation one defines on a resolution, from the schema.
+_RESOLVE_MEMBERS: Final[frozenset[str]] = _members(_RESOLVE_SCHEMA)
+"""Every member the current generation defines on a resolution, from the schema.
 
 Read the same way the ask's members are, and refused the same way. One absence
 in that list carries a rule of its own: the published request names no person,
@@ -316,7 +324,7 @@ def _generation_refusal(query: list[tuple[str, str]]) -> tuple[str, str] | None:
     return None
 
 
-def _problem(code: str, message: str) -> Problem:
+def _problem(code: str, message: str, generation: int = CONTRACT_GENERATION) -> Problem:
     """One problem, with the retryability its own registry publishes.
 
     Whether a problem may be retried is a fact of the contract, answered in
@@ -327,7 +335,7 @@ def _problem(code: str, message: str) -> Problem:
     that edits the registry (article 13: one contract, both sides).
     """
     published = ProblemCode(code)
-    return Problem(published, message, problem_retryable(published), CONTRACT_GENERATION)
+    return Problem(published, message, problem_retryable(published), generation)
 
 
 def _effect_decision(decision: Any, position: Any) -> EffectDecision:
@@ -432,6 +440,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         """The grant this connection issued, if it issued one (article 10)."""
         self._sweep_defect_logged = False
         """Whether the sweep on this held connection has already reported a defect."""
+        self._request_generation: int | None = None
+        """The generation the request being answered declared, once it is one served.
+
+        Every answer to that request is in that generation, refusals included
+        (article 13). Until the request has declared one this server speaks —
+        and for the two reads that declare none — answers are in the
+        generation this distribution pins."""
         self.timeout = connection_timeout(
             None if identity is None else identity.status, server.daemon.settings
         )
@@ -492,9 +507,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.answered = True
 
     def _send_problem(self, code: str, message: str) -> None:
+        generation = self._request_generation or CONTRACT_GENERATION
         self._send(
             _STATUS_BY_CODE.get(code, 500),
-            _problem(code, message).to_document(CONTRACT_GENERATION),
+            _problem(code, message, generation).to_document(generation),
         )
 
     def _consume_body(self) -> bytes | None:
@@ -656,8 +672,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if refusal is not None:
             self._send_problem(*refusal)
             return
+        generation = int(_one(query, "contract_generation") or "")
+        self._request_generation = generation
         if operation == "read_policy_status":
-            services.decision_routes.read_policy_status(self.connection)
+            services.decision_routes.read_policy_status(self.connection, generation)
             self._answered_on_the_connection(streamed=False)
             return
         if operation == "read_decision":
@@ -665,15 +683,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                 _one(query, "scope") or "",
                 parameters["decision_ref"],
                 self.connection,
+                generation,
             )
             self._answered_on_the_connection(streamed=False)
             return
         if operation == "read_approval":
-            self._answer_approval(services, _one(query, "scope") or "", parameters["approval_ref"])
+            self._answer_approval(
+                services, _one(query, "scope") or "", parameters["approval_ref"], generation
+            )
             return
         self._answer_evidence(services, operation, parameters["scope"], query)
 
-    def _answer_approval(self, services: Any, scope: str, approval_ref: str) -> None:
+    def _answer_approval(
+        self, services: Any, scope: str, approval_ref: str, generation: int
+    ) -> None:
         """One approval as of now, or the refusal its own route publishes.
 
         Answered through this handler rather than written on the connection.
@@ -689,7 +712,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_problem("operation_unknown", "operation is not defined")
             return
         try:
-            document = routes.read(scope, approval_ref)
+            document = routes.read(scope, approval_ref, generation)
         except READ_REFUSALS as refused:
             self._send_problem(refused.code, str(refused))
             return
@@ -890,6 +913,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if generation not in SUPPORTED_GENERATIONS:
             self._send_problem("generation_unsupported", "contract_generation is not supported")
             return False
+        # One JSON number: `1.0` is the generation 1 (6.1.1).
+        self._request_generation = int(generation)  # type: ignore[arg-type]
         return True
 
     def _resolve_approval(self, approval_ref: str, raw: bytes) -> None:
@@ -929,9 +954,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             )
             return
         assert self.identity.status == ESTABLISHED
-        if not self._request_is_of_this_generation(
-            document, schema=_RESOLVE_SCHEMA, members=_RESOLVE_MEMBERS
-        ):
+        if not self._request_is_of_this_generation(document, schema=_RESOLVE_SCHEMA):
             return
         try:
             answer = routes.resolve(
@@ -947,7 +970,6 @@ class RequestHandler(BaseHTTPRequestHandler):
         document: dict[str, object],
         *,
         schema: str = _ASK_SCHEMA,
-        members: frozenset[str] = _ASK_MEMBERS,
     ) -> bool:
         """Hold a request to the schema its route publishes, before anything acts on it.
 
@@ -966,11 +988,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         This runs before the scope is touched, because touching a scope writes
         to its chain.
         """
-        unknown = sorted(set(document) - members)
+        generation = self._request_generation
+        unknown = sorted(set(document) - _members(schema, generation))
         if unknown:
             self._send_problem("member_unknown", f"{unknown[0]} is not a request member")
             return False
-        complaint = refused_by(document, schema)
+        complaint = refused_by(document, schema, generation)
         if complaint is not None:
             self._send_problem("request_malformed", complaint)
             return False
@@ -991,6 +1014,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 correlation=correlation if isinstance(correlation, str) else None,
             ),
             self._deciding_principal(),
+            self._request_generation or CONTRACT_GENERATION,
         )
         accept = self.headers.get(ACCEPT_HEADER)
         in_flight = services.decisions.in_flight
@@ -1196,6 +1220,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         zero bytes written and no record anywhere. Rule P1 already says what a
         programming error is answered with — `internal`, "and logged".
         """
+        # A generation is one request's: the next request on this connection
+        # declares its own, and one refused before it declares any is answered
+        # in the pinned generation, never in the previous request's.
+        self._request_generation = None
         try:
             super().handle_one_request()
         except OSError:

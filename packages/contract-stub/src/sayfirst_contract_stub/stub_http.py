@@ -152,10 +152,38 @@ def _without_grant(result: Result[Decision]) -> Result[Decision]:
     return Answered(stripped, result.contract_generation)
 
 
+def _in_generation(document: object, generation: int) -> object:
+    """`document` as an answer of `generation`, the generation its request declared.
+
+    The fake builds its documents once, in the generation the contract pins;
+    an answer to a request of another served generation says that one
+    instead (article 13), and so does the version an evidence read carries.
+    """
+    if not isinstance(document, dict):
+        return document
+    answered = dict(document)
+    if "contract_generation" in answered:
+        answered["contract_generation"] = generation
+    if "contract_version" in answered:
+        answered["contract_version"] = str(generation)
+    return answered
+
+
 class _Handler(BaseHTTPRequestHandler):
     stub: Stub
+    #: The generation the request being answered declared, once it is one this
+    #: fake serves; `None` before, and for the two reads that declare none.
+    generation: int | None = None
+
+    def _generation_problem(self, document: object) -> Problem | None:
+        problem = _generation_problem(document)
+        if problem is None and isinstance(document, dict):
+            self.generation = int(document["contract_generation"])  # type: ignore[call-overload]
+        return problem
 
     def _send(self, status: int, document: object) -> None:
+        if self.generation is not None:
+            document = _in_generation(document, self.generation)
         body = json.dumps(document, sort_keys=True).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -164,7 +192,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_problem(self, problem: Problem, status: int | None = None) -> None:
-        self._send(status or _status_for(problem), problem.to_document(CONTRACT_GENERATION))
+        self._send(
+            status or _status_for(problem),
+            problem.to_document(self.generation or CONTRACT_GENERATION),
+        )
 
     def _send_result(self, result: Result[Any]) -> None:
         if isinstance(result, Answered):
@@ -195,6 +226,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         for name, document in documents:
+            if self.generation is not None:
+                document = _in_generation(document, self.generation)
             payload = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
             self.wfile.write(b"event: " + name.encode() + b"\ndata: " + payload + b"\n\n")
         self.close_connection = True
@@ -250,6 +283,7 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self) -> None:
+        self.generation = None
         target = urlsplit(self.path)
         if target.path == "/status":
             self._send_result(self.stub.read_status())
@@ -266,7 +300,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if target.path == "/policy/status":
             query = parse_qs(target.query, keep_blank_values=True)
-            if problem := _generation_problem(_query_document(query)):
+            if problem := self._generation_problem(_query_document(query)):
                 self._send_problem(problem)
                 return
             self._send_result(self.stub.read_policy_status())
@@ -275,7 +309,7 @@ class _Handler(BaseHTTPRequestHandler):
         if decision_match:
             query = parse_qs(target.query, keep_blank_values=True)
             document = _query_document(query)
-            if problem := _generation_problem(document):
+            if problem := self._generation_problem(document):
                 self._send_problem(problem)
                 return
             if "scope" not in document or not document["scope"]:
@@ -292,7 +326,7 @@ class _Handler(BaseHTTPRequestHandler):
         if match:
             query = parse_qs(target.query, keep_blank_values=True)
             document = _query_document(query)
-            if problem := _generation_problem(document):
+            if problem := self._generation_problem(document):
                 self._send_problem(problem)
                 return
             if "scope" not in document or not document["scope"]:
@@ -336,7 +370,7 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         document = _query_document(query)
-        if problem := _generation_problem(document):
+        if problem := self._generation_problem(document):
             self._send_problem(problem)
             return
         try:
@@ -370,6 +404,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_result(self.stub.read_evidence(scope, start, optional or 100))
 
     def do_POST(self) -> None:
+        self.generation = None
         target = urlsplit(self.path)
         resolution_match = re.fullmatch(r"/approvals/([^/]+)/resolution", target.path)
         if target.path != "/decisions" and resolution_match is None:
@@ -379,7 +414,7 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         document = self._body()
-        if problem := _generation_problem(document):
+        if problem := self._generation_problem(document):
             self._send_problem(problem)
             return
         assert isinstance(document, dict)
@@ -498,6 +533,7 @@ class _Handler(BaseHTTPRequestHandler):
         return ApprovalResolution(scope, approval_ref, resolution, reason)
 
     def _answer_unknown_method(self) -> None:
+        self.generation = None
         self._send_problem(
             _problem(ProblemCode.OPERATION_UNKNOWN, "operation is not defined"),
             _unknown_operation_status(urlsplit(self.path).path),

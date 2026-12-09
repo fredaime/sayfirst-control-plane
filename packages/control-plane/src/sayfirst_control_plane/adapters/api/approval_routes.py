@@ -183,12 +183,16 @@ class ApprovalRoutes:
         """
         return self.decisions.approvals is not None
 
-    def read(self, scope: str, approval_ref: str) -> dict[str, object]:
-        """The approval as of now, as the published `approval-result` document."""
+    def read(
+        self, scope: str, approval_ref: str, generation: int = CONTRACT_GENERATION
+    ) -> dict[str, object]:
+        """The approval as of now, as the published `approval-result` document.
+
+        Answered in `generation`, the generation of the request that asked
+        (article 13).
+        """
         store = self._store()
-        return self._kept(store, scope, approval_ref).to_document(
-            store.clock(), CONTRACT_GENERATION
-        )
+        return self._kept(store, scope, approval_ref).to_document(store.clock(), generation)
 
     def resolve(
         self, approval_ref: str, document: Mapping[str, object], *, person: str
@@ -276,7 +280,13 @@ class ApprovalRoutes:
             raise ApprovalProviderUnavailable(
                 f"the approval provider could not answer, so no act was applied: {unavailable}"
             ) from unavailable
-        return self.read(scope, approval_ref)
+        generation = document.get("contract_generation")
+        return self.read(
+            scope,
+            approval_ref,
+            # The schema held it to a published integer; `1.0` is the integer 1.
+            int(generation) if isinstance(generation, int | float) else CONTRACT_GENERATION,
+        )
 
     def _act_names(self, document: Mapping[str, object], approval_ref: str) -> _Act:
         """The act this body describes, held against the route that carried it.

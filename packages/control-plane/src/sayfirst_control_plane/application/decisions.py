@@ -385,6 +385,30 @@ class DecisionService:
         deliver: Callable[[DecisionAnswer], None] | None = None,
         evidence: DecisionEvidence | None = None,
     ) -> DecisionAnswer | DecisionProblem:
+        """Decide, and answer in the generation the question was asked in.
+
+        A refusal is answered in that generation like a decision is (article
+        13): the problems below are built once, without one, and take the
+        question's here.
+        """
+        answer = self._ask(
+            question,
+            grant_connection=grant_connection,
+            signal_writer=signal_writer,
+            deliver=deliver,
+        )
+        if isinstance(answer, DecisionProblem):
+            return DecisionProblem(replace(answer.problem, contract_generation=question.generation))
+        return answer
+
+    def _ask(
+        self,
+        question: DecisionQuestion,
+        *,
+        grant_connection: bool = False,
+        signal_writer: Callable[[GrantSignal], None] | None = None,
+        deliver: Callable[[DecisionAnswer], None] | None = None,
+    ) -> DecisionAnswer | DecisionProblem:
         """Decide, record, deliver the answer, and only then register its grant.
 
         `evidence` builds the decision's effect entry before the answer leaves
@@ -540,7 +564,9 @@ class DecisionService:
                 None if consulted is None else consulted.approval_ref,
                 _instant(now),
                 question.ask.correlation,
-                CONTRACT_GENERATION,
+                # The generation the ask was made in, so the record says which
+                # contract the request it answers was read under (article 13).
+                question.generation,
                 extra,
             )
             on_connection = grant_connection or signal_writer is not None
@@ -1145,7 +1171,7 @@ class DecisionService:
         """
         ask = question.ask
         document: dict[str, object] = {
-            "contract_generation": CONTRACT_GENERATION,
+            "contract_generation": question.generation,
             "capability": ask.capability,
             "scope": ask.scope,
         }
@@ -1153,7 +1179,7 @@ class DecisionService:
             document["arguments_digest"] = ask.arguments_digest
         if ask.correlation is not None:
             document["correlation"] = ask.correlation
-        complaint = refused_by(document, _ASK_SCHEMA)
+        complaint = refused_by(document, _ASK_SCHEMA, question.generation)
         if complaint is None:
             return None
         return DecisionService._problem(ProblemCode.REQUEST_MALFORMED, complaint)
