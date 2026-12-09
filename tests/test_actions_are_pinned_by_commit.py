@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Every action a workflow uses is named by the full commit it was resolved to.
+"""Every action a workflow uses is named by the full commit it was resolved to,
+and every container image by its digest.
 
 A tag is a name somebody can move; a commit is not. The table below records,
 for each action this repository uses, the commit and the release it is. A
@@ -14,10 +15,33 @@ import re
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-WORKFLOWS = sorted((REPOSITORY / ".github" / "workflows").glob("*.yml"))
 
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<ref>\S+)(?:\s+#\s*(?P<note>.*))?$")
+
+def _files(root: Path) -> list[Path]:
+    """Workflows in either spelling GitHub accepts, and composite actions."""
+    github = root / ".github"
+    return sorted(
+        [
+            *github.glob("workflows/*.yml"),
+            *github.glob("workflows/*.yaml"),
+            *github.glob("actions/**/action.yml"),
+            *github.glob("actions/**/action.yaml"),
+        ]
+    )
+
+
+WORKFLOWS = _files(REPOSITORY)
+
+#: A `uses` key in any spelling YAML allows: bare, quoted, spaced before the
+#: colon, or inside a flow mapping. PyYAML is not in the test environment, so
+#: the reading is lexical, and the shape check in `_problems` cross-checks it.
+USES = re.compile(r"(?<![\w-])[\"']?uses[\"']?\s*:\s*[\"']?(?P<ref>[^\s\"',}#]+)")
+#: Anything shaped like an action reference, wherever it sits on a line.
+SHAPED = re.compile(r"(?<![\w./-])(?:[\w.-]+/[\w.-]+(?:/[\w./-]+)?|docker://\S+?)@[^\s\"',}#]+")
 PINNED = re.compile(r"(?P<action>[\w.-]+/[\w.-]+)@(?P<sha>[0-9a-f]{40})")
+#: The value of an `image:` or `container:` key given as a scalar.
+IMAGE = re.compile(r"(?<![\w-])[\"']?(?:image|container)[\"']?\s*:\s*[\"']?(?P<ref>[^\s\"',}#{]+)")
+DIGEST = re.compile(r".+@sha256:[0-9a-f]{64}")
 
 #: (action, commit) -> release that commit is.
 KNOWN = {
@@ -32,19 +56,31 @@ KNOWN = {
 }
 
 
+def _code(lines: list[str]) -> list[tuple[int, str]]:
+    return [(n, line) for n, line in enumerate(lines, 1) if not line.lstrip().startswith("#")]
+
+
 def _uses(lines: list[str]) -> list[tuple[int, str, str | None]]:
     found = []
-    for number, line in enumerate(lines, 1):
-        match = USES.match(line)
-        if match:
-            found.append((number, match["ref"], match["note"]))
+    for number, line in _code(lines):
+        for match in USES.finditer(line):
+            note = line.split("#", 1)[1].strip() if "#" in line[match.end() :] else None
+            found.append((number, match["ref"], note))
     return found
 
 
 def _problems(name: str, lines: list[str]) -> list[str]:
     problems = []
-    for number, ref, note in _uses(lines):
+    uses = _uses(lines)
+    seen = {ref for _, ref, _ in uses}
+    for number, line in _code(lines):
+        for shaped in SHAPED.findall(line):
+            if shaped not in seen:
+                problems.append(f"{name}:{number}: {shaped} is a reference this guard did not read")
+    for number, ref, note in uses:
         where = f"{name}:{number}: {ref}"
+        if ref.startswith("./"):
+            continue
         pinned = PINNED.fullmatch(ref)
         if not pinned:
             problems.append(f"{where} is not pinned by a 40-digit commit")
@@ -52,26 +88,68 @@ def _problems(name: str, lines: list[str]) -> list[str]:
         release = KNOWN.get((pinned["action"], pinned["sha"]))
         if release is None:
             problems.append(f"{where} is a commit this table does not know")
-        elif note is not None and note.strip() != release:
+        elif note is not None and note != release:
             problems.append(f"{where} comment {note!r} is not the recorded release {release}")
+    for number, line in _code(lines):
+        for match in IMAGE.finditer(line):
+            if not DIGEST.fullmatch(match["ref"]):
+                problems.append(f"{name}:{number}: image {match['ref']} is not pinned by digest")
     return problems
 
 
-def test_every_use_is_pinned_by_a_known_commit() -> None:
-    assert WORKFLOWS, "no workflow found"
+def _read() -> tuple[int, list[str]]:
     total = 0
-    problems = []
+    problems: list[str] = []
     for workflow in WORKFLOWS:
         lines = workflow.read_text(encoding="utf-8").splitlines()
         total += len(_uses(lines))
         problems += _problems(workflow.name, lines)
+    return total, problems
+
+
+def test_every_use_is_pinned_by_a_known_commit_and_every_image_by_digest() -> None:
+    assert WORKFLOWS, "no workflow found"
+    total, problems = _read()
     assert total >= 10, total
     assert problems == [], problems
 
 
-def test_the_guard_catches_a_tag_and_an_unknown_commit() -> None:
-    assert _problems("p.yml", ["      - uses: actions/checkout@v4"])
-    assert _problems("p.yml", ["      - uses: actions/checkout@" + "a" * 40])
-    assert _problems("p.yml", ["      - uses: actions/checkout@" + "a" * 39])
-    wrong = "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v9"
-    assert _problems("p.yml", [wrong])
+_SHA = "11d5960a326750d5838078e36cf38b85af677262"
+
+
+def test_the_guard_catches_every_planted_form() -> None:
+    plants = {
+        "tag": "      - uses: actions/checkout@v4",
+        "unknown commit": "      - uses: actions/checkout@" + "a" * 40,
+        "short": "      - uses: actions/checkout@" + "a" * 39,
+        "flow mapping": "      - {uses: actions/checkout@v4}",
+        "quoted key": '      - "uses": actions/checkout@v4',
+        "spaced colon": "      - uses : actions/checkout@v4",
+        "quoted value": "      - uses: 'actions/checkout@v4'",
+        "wrong comment": f"      - uses: actions/checkout@{_SHA} # v9",
+        "image by tag": "    container: python:3.12-slim",
+        "image mapping by tag": "      image: postgres:16",
+        "image digest truncated": "    container: python:3.12-slim@sha256:" + "a" * 63,
+        "image removed digest": "    image: 'python:3.12-slim'",
+    }
+    for label, line in plants.items():
+        assert _problems("p.yml", [line]), f"FAIL not caught: {label}"
+    assert _problems("p.yml", ["    container: python:3.12-slim@sha256:" + "a" * 64]) == []
+    assert _problems("p.yml", ["      # - uses: actions/checkout@v4"]) == []
+
+
+def test_the_guard_reads_yaml_and_composite_actions(tmp_path: Path) -> None:
+    assert "ci.yml" in {path.name for path in WORKFLOWS}
+    for relative in (
+        "workflows/lint.yaml",
+        "workflows/lint.yml",
+        "actions/setup/action.yml",
+        "actions/a/b/action.yaml",
+    ):
+        planted = tmp_path / ".github" / relative
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.write_text("- uses: actions/checkout@v4\n", encoding="utf-8")
+    files = _files(tmp_path)
+    assert len(files) == 4, files
+    for path in files:
+        assert _problems(path.name, path.read_text(encoding="utf-8").splitlines()), path
