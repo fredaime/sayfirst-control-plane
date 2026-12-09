@@ -97,9 +97,10 @@ started without `--config`.
 
 - **Per-user mode puts no person between a hostile program and its own
   approvals.** The governed program runs under the daemon's user id, so it can
-  edit its own policy and approve its own suspensions. No deployment of this
-  version prevents a governed program from approving its own suspension, in
-  system mode either. Separating the one who asks from the one who approves is
+  edit its own policy and approve its own suspensions. No deployment this
+  version provides prevents a governed program from approving its own
+  suspension, in system mode either; a provider of your own can restrict who
+  approves, but it is not told who asked. Separating the one who asks from the one who approves is
   planned, with no date. Until then a suspension is a prompt to a program that
   behaves as asked, not a barrier against one that does not.
 - **The client's `instrument verify` is meaningful only for a cooperative program.**

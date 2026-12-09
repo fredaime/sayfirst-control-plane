@@ -354,11 +354,12 @@ expires, and this version has no purge command. A backup takes the whole
 evidence root together and a restore puts the whole of it back, because a
 decision names a policy version and an effect names a decision position. A
 restore that leaves a file out can show as a discrepancy at the next start, but
-the loss of the last entries of a chain is not detected in this version: the
-chain, its audit, an export of it and the daemon's reconciliation all read as
-intact and complete. Nothing here makes a partial restore, or the removal of the
-end of a chain, visible; keep your own record of a chain's length and of the
-backup's date. A
+the loss of the last entries of a chain is not detected in this version. When
+the cut falls on a boundary between the daemon's runs, the chain, its audit, an
+export of it and the daemon's reconciliation all read as intact and complete;
+when it falls inside a run, an export reads `coverage: unknown`, which cannot be
+told from an honest export of a run still open. Keep your own record of a
+chain's length and of the backup's date. A
 file removed by hand is disclosed — as `absent` in an export, as a missing
 authority in the status result — and is never recreated from another copy.
 
@@ -421,8 +422,11 @@ runs under the same user id as the daemon and is its only principal; it can
 approve its own suspensions and it can edit its own policy file, so that mode
 does not put a person in the loop against a program that is hostile or has been
 manipulated. It holds for a program that behaves as asked, and only for that.
-The port a provider of your own plugs into does not receive who asked, so a
-provider cannot enforce the separation in this version either. Keeping the one
+The port a provider of your own plugs into does not receive who asked, so such
+a provider cannot compare the one who approves with the one who asked. It can
+still refuse an act or keep a wait open, and a list of approvers that leaves out
+the program's own account can restrict who approves in a system daemon; that is
+a restriction on who, made without knowing who asked. Keeping the one
 who asks apart from the one who approves is planned, with no date; until it
 exists, treat a suspension as a prompt to a cooperating program and not as a
 barrier, and put operating-system confinement around any program you do not

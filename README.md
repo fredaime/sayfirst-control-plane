@@ -5,8 +5,10 @@
 agents: a local control plane that a program asks before an effect.** The
 daemon answers allow, deny or suspend from a policy file a person can read,
 over a Unix socket that learns who is asking from the kernel; a suspension
-waits for a person, and every decision lands in a hash-chained record anyone
-can verify offline. No cloud account, no token, no port. Its command line is
+waits for an approval — which a governed program can give itself in every
+deployment this version provides — and every decision lands in a hash-chained
+record that an offline check finds consistent with itself, not authentic or
+complete. No cloud account, no token, no port. Its command line is
 [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)
@@ -67,8 +69,8 @@ deadline — every ask of that question until then is a deny that says why, and 
 restart forgets it. In per-user mode the governed program runs under the
 daemon's own user id, so it can edit its policy and approve its own suspensions;
 that mode does not put a person in the loop against a program that is hostile or
-has been manipulated, and no deployment of this version prevents a governed
-program from approving its own suspension ([`SECURITY.md`](SECURITY.md)).
+has been manipulated, and no deployment this version provides prevents a
+governed program from approving its own suspension ([`SECURITY.md`](SECURITY.md)).
 
 **The evidence is honest about itself.** The two paragraphs below are the
 product's spine, not a footnote — read them before anything else on this page.
@@ -215,7 +217,7 @@ client is a repository of its own (see Architecture).
   complete, and a fabricated bundle can be `confirmed` with `coverage: complete`.
 - **Per-user mode is not a person in the loop against a hostile program.** The
   program shares the daemon's user id, so it can edit its policy and approve its
-  own suspensions; no deployment of this version prevents the latter.
+  own suspensions; no deployment this version provides prevents the latter.
 - **Honest verdicts rather than flattering ones.** A bundle taken while the
   daemon's epoch is open reports `coverage: unknown` and exits `7` — « could
   not check », not « broken ». A decision a person granted re-derives as
