@@ -1,5 +1,11 @@
 {
-  "contract_generation": 1,
-  "deprecated_generations": [],
+  "contract_generation": 2,
+  "deprecated_generations": [
+    {
+      "contract_generation": 1,
+      "deprecated_in_release": "0.4.0",
+      "deprecated_since": "2026-12-09"
+    }
+  ],
   "x-spdx-license-identifier": "Apache-2.0"
 }

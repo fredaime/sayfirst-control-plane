@@ -18,6 +18,24 @@
         }
       }
     },
+    "correlation_refused": {
+      "article": "13",
+      "ask": {
+        "capability": "example.effect",
+        "correlation": "zz-synthetic- correlation",
+        "scope": "local"
+      },
+      "binds": "both",
+      "expect": {
+        "problem": "request_malformed",
+        "result": "refused"
+      },
+      "given": {
+        "policy": {
+          "example.effect": "auto"
+        }
+      }
+    },
     "deny": {
       "article": "1",
       "ask": {
@@ -354,6 +372,6 @@
       }
     }
   },
-  "x-contract-generation": 1,
+  "x-contract-generation": 2,
   "x-spdx-license-identifier": "Apache-2.0 OR MIT-0"
 }

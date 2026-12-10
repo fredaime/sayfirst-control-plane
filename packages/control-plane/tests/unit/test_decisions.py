@@ -651,12 +651,12 @@ def test_a_supplied_correlation_is_marked_boundary_supplied(tmp_path) -> None:  
     """M1: the daemon cannot prove the bytes are an identifier; it says who chose them."""
     service, _, decisions, _, _ = _service(tmp_path, "allow")
     question = DecisionQuestion(
-        DecisionAsk("mail.send", arguments_digest=DIGEST, correlation="a short payload"),
+        DecisionAsk("mail.send", arguments_digest=DIGEST, correlation="a-short-payload"),
         Principal("process", 1001, "build", (2001,), ("ci",)),
     )
     answer = service.ask(question)
     assert isinstance(answer, DecisionAnswer)
-    assert answer.decision.correlation == "a short payload"
+    assert answer.decision.correlation == "a-short-payload"
     assert answer.decision.extra["correlation_source"] == "boundary_supplied"
     stored = decisions.get("local", answer.decision.decision_ref)
     assert stored is not None

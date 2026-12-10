@@ -73,7 +73,7 @@ for generation in FROZEN_GENERATIONS:
 print(CONTRACT_GENERATION)
 """
     result = _run(str(interpreter), "-I", "-c", program, cwd=tmp_path)
-    assert result.stdout.strip() == "1"
+    assert result.stdout.strip() == "2"
     _run(
         "uv",
         "pip",

@@ -95,7 +95,7 @@ def _export(session, from_sequence: int = 1):  # type: ignore[no-untyped-def]
         f"/scopes/local/evidence/export?contract_generation=1&from_sequence={from_sequence}",
     )
     assert status == 200, bundle
-    validate_document(bundle, "evidence-export-result")
+    validate_document(bundle, "evidence-export-result", 1)
     return bundle
 
 

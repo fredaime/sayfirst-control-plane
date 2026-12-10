@@ -299,7 +299,7 @@ def test_export_evidence_omits_an_absent_end_and_includes_a_given_end(tmp_path: 
         # string the contract declares. `rendered` is the whole point of this
         # row: asserting the bare digit would pass on the quoted form too,
         # since the expected version is the same single character.
-        ({"contract_version": CONTRACT_GENERATION}, "1"),
+        ({"contract_version": CONTRACT_GENERATION}, str(CONTRACT_GENERATION)),
         ({}, "None"),
     ],
 )

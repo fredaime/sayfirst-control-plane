@@ -171,6 +171,19 @@ def problem_retryable(code: ProblemCode) -> bool | None:
     return cast(bool | None, entry["retryable"])
 
 
+def printable_member(name: str) -> str:
+    """A request member's name as a refusal may repeat it to the caller.
+
+    A name in visible ASCII is repeated as it is, which is every name a
+    generation defines. Any other is repeated escaped, so a refusal never
+    carries a control character or a directional mark a caller chose into the
+    reader's terminal; it is still named, so the caller can find it.
+    """
+    if name and all("!" <= character <= "~" for character in name):
+        return name
+    return ascii(name)
+
+
 def read_problem(document: Mapping[str, object]) -> Problem:
     """The problem document the far end sent, read as a value.
 

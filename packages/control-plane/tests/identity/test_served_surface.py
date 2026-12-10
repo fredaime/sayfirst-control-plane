@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from sayfirst_contract.artifacts import load_json
 from sayfirst_contract.binding.http_unix_socket.routes import ROUTES
+from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
 from sayfirst_contract.problems import problem_retryable
 from sayfirst_contract.transport.peer import PeerCredential
 from sayfirst_control_plane.adapters import http_surface
@@ -179,8 +180,8 @@ def test_the_status_operation_is_served_at_the_path_the_binding_publishes(make_s
     status, document = session.request("GET", "/status")
     assert status == 200, document
     validate_document(document, "status-result")
-    assert document["contract_generation"] == 1
-    assert document["supported_generations"] == [1]
+    assert document["contract_generation"] == CONTRACT_GENERATION
+    assert document["supported_generations"] == list(SUPPORTED_GENERATIONS)
     assert document["integrity_grade"]["grade"] == "unverified"
     assert document["integrity_grade"]["basis"] == "access_not_established"
     assert document["integrity_grade"]["store"] == "unknown"

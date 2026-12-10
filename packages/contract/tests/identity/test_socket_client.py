@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from sayfirst_contract.client import CouldNotAsk, Refused
 from sayfirst_contract.decisions import DecisionAsk
-from sayfirst_contract.generation import negotiate_generation
+from sayfirst_contract.generation import CONTRACT_GENERATION, negotiate_generation
 from sayfirst_contract.golden import schema_examples
 from sayfirst_contract.problems import ProblemCode, problem_retryable
 from sayfirst_contract.transport.peer import PeerCredential
@@ -31,7 +31,7 @@ from sayfirst_testing.privileges import requires_unprivileged
 
 _AT = "2026-09-04T00:00:00+00:00"
 WHOAMI_ANSWER = {
-    "contract_generation": 1,
+    "contract_generation": CONTRACT_GENERATION,
     "connection_id": "connection-1",
     "socket_path": "/run/d.sock",
     "mode": "per_user",
@@ -235,7 +235,7 @@ def test_a_refusal_and_an_absent_answer_reach_the_caller_apart() -> None:
 
     refused = _classified(
         {
-            "contract_generation": 1,
+            "contract_generation": CONTRACT_GENERATION,
             "code": "peer_not_admitted",
             "message": "no",
             "retryable": False,
@@ -243,7 +243,7 @@ def test_a_refusal_and_an_absent_answer_reach_the_caller_apart() -> None:
     )
     unknown = _classified(
         {
-            "contract_generation": 1,
+            "contract_generation": CONTRACT_GENERATION,
             "code": "principal_groups_unavailable",
             "message": "later",
             "retryable": True,
@@ -251,7 +251,7 @@ def test_a_refusal_and_an_absent_answer_reach_the_caller_apart() -> None:
     )
     future = _classified(
         {
-            "contract_generation": 1,
+            "contract_generation": CONTRACT_GENERATION,
             "code": "zz-synthetic-code",
             "message": "?",
             "retryable": None,
@@ -328,7 +328,7 @@ def test_a_two_hundred_this_generation_cannot_read_is_could_not_ask() -> None:
 
         def read(self) -> bytes:
             # A well-formed document of this generation, missing `decision_ref`.
-            return b'{"contract_generation": 1, "outcome": "allow"}'
+            return b'{"contract_generation": %d, "outcome": "allow"}' % CONTRACT_GENERATION
 
     class Truncating:
         def request(self, *args: object, **members: object) -> None:

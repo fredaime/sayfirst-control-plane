@@ -85,6 +85,6 @@
   ],
   "title": "Grant",
   "type": "object",
-  "x-contract-generation": 1,
+  "x-contract-generation": 2,
   "x-spdx-license-identifier": "Apache-2.0"
 }

@@ -8,12 +8,14 @@ import hashlib
 import json
 import os
 import pwd
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from sayfirst_contract.approvals import Approval, ApprovalResolution, ApprovalState, Resolution
+from sayfirst_contract.artifacts import domain_schema
 from sayfirst_contract.client import Answered, CouldNotAsk, Refused, Result
 from sayfirst_contract.decisions import Decision, DecisionAsk, Outcome, Reason
 from sayfirst_contract.evidence_recipes import (
@@ -52,6 +54,38 @@ from sayfirst_contract.whoami import (
 
 #: The largest page of evidence the published binding lets a caller ask for.
 _PAGE_BOUND: Final = 100
+
+
+def published_string_refusal(
+    schema: str, path: tuple[str, ...], value: str, generation: int
+) -> str | None:
+    """Why the schema `schema` of `generation` refuses the string `value`, or `None`.
+
+    Only the bounds a string carries in its own schema are read: the length in
+    code points and in UTF-8 bytes, and the pattern. The pattern is read as
+    ECMA-262 reads it, which for the anchored patterns the request schemas
+    publish is the whole string matching (`re.fullmatch`). The message names
+    the member and never repeats the value.
+    """
+    node: object = domain_schema(schema, generation)
+    for key in path:
+        node = node[key]  # type: ignore[index]
+    assert isinstance(node, Mapping)
+    member = path[-1]
+    largest = node.get("maxLength")
+    if isinstance(largest, int) and len(value) > largest:
+        return f"{member} is longer than the published maximum"
+    try:
+        width = len(value.encode())
+    except UnicodeEncodeError:
+        width = None
+    bound = node.get("x-max-bytes")
+    if isinstance(bound, int) and (width is None or width > bound):
+        return f"{member} is outside the published bound in bytes"
+    pattern = node.get("pattern")
+    if isinstance(pattern, str) and re.fullmatch(pattern, value) is None:
+        return f"{member} does not match the published pattern"
+    return None
 
 
 def _sequence(entry: Mapping[str, object]) -> int:
@@ -103,6 +137,10 @@ class Stub:
         if scenario not in available:
             raise ValueError(f"unknown scenario {scenario!r}")
         self.scenario = available[scenario]
+        #: The generation this fake answers in: the generation of the scenario
+        #: set it serves, so a replay of an earlier set is answered as that
+        #: generation publishes (article 13).
+        self.generation = self.scenario.generation or CONTRACT_GENERATION
         if self.scenario.given.server is not None:
             # A scenario that scripts a foreign server's answers arranges a
             # world this fake is not; anything else it can serve, whichever
@@ -134,6 +172,8 @@ class Stub:
         return tuple(self._approval_records)
 
     def read_status(self) -> Result[Status]:
+        # Status and whoami declare no generation, so they answer in the
+        # current one, as a daemon does.
         uid = os.getuid()
         try:
             name = pwd.getpwuid(uid).pw_name
@@ -190,7 +230,21 @@ class Stub:
         )
         return Answered(value, CONTRACT_GENERATION)
 
-    def ask_decision(self, ask: DecisionAsk) -> Result[Decision]:
+    def ask_decision(self, ask: DecisionAsk, *, generation: int | None = None) -> Result[Decision]:
+        """Answer the ask as the scenario scripts it.
+
+        `generation` is the generation the request declared, where a face of
+        this fake read one off a request; the fake's own otherwise.
+        """
+        if ask.correlation is not None:
+            complaint = published_string_refusal(
+                "decision-ask-request",
+                ("properties", "correlation"),
+                ask.correlation,
+                generation or self.generation,
+            )
+            if complaint is not None:
+                return self._published(ProblemCode.REQUEST_MALFORMED, complaint)
         expected = self.scenario.expect
         if self.scenario.given.policy_unavailable:
             return self._published(
@@ -235,7 +289,7 @@ class Stub:
             approval_ref=approval_ref,
             decided_at=now.isoformat(),
             correlation=ask.correlation,
-            contract_generation=CONTRACT_GENERATION,
+            contract_generation=self.generation,
             extra={
                 "principal": {
                     "kind": "user",
@@ -277,7 +331,7 @@ class Stub:
                 deadline=(now + timedelta(seconds=60)).isoformat(),
                 resolved_at=None,
                 resolution_reason=None,
-                contract_generation=CONTRACT_GENERATION,
+                contract_generation=self.generation,
                 extra={},
             )
             self._approvals[(decision.scope, approval_ref)] = approval
@@ -286,7 +340,7 @@ class Stub:
             # Spent here and not when the person acted: the allow this ask was
             # answered is the one execution that act authorised (article 3).
             self._spent.add((settled.scope, settled.approval_ref))
-        return Answered(decision, CONTRACT_GENERATION)
+        return Answered(decision, self.generation)
 
     def _answered_by_a_person(self, ask: DecisionAsk) -> Approval | None:
         """The approval a re-ask of this question is answered from, if there is one.
@@ -330,7 +384,7 @@ class Stub:
         """
         for decision in self._decisions:
             if decision.scope == scope and decision.decision_ref == decision_ref:
-                return Answered(decision, CONTRACT_GENERATION)
+                return Answered(decision, self.generation)
         return self._published(ProblemCode.DECISION_NOT_FOUND, "decision is not known")
 
     def read_policy_status(self) -> Result[PolicyStatus]:
@@ -352,19 +406,21 @@ class Stub:
             projection=ProjectionStatus(
                 kind="unknown", policy_version=None, in_step=ProjectionStep.UNKNOWN
             ),
-            contract_generation=CONTRACT_GENERATION,
+            contract_generation=self.generation,
             extra={},
         )
-        return Answered(value, CONTRACT_GENERATION)
+        return Answered(value, self.generation)
 
     def read_approval(self, scope: str, approval_ref: str) -> Result[Approval]:
         key = (scope, approval_ref)
         if key not in self._approvals:
             return self._published(ProblemCode.APPROVAL_UNKNOWN, "approval is not known")
         approval = self._expire(self._approvals[key])
-        return Answered(approval, CONTRACT_GENERATION)
+        return Answered(approval, self.generation)
 
-    def resolve_approval(self, resolution: ApprovalResolution) -> Result[Approval]:
+    def resolve_approval(
+        self, resolution: ApprovalResolution, *, generation: int | None = None
+    ) -> Result[Approval]:
         """End one wait, and answer the record the act left behind.
 
         The person is the account this fake runs as, because the published
@@ -375,6 +431,15 @@ class Stub:
         a conformance client read `approved` with nobody behind it and believe
         that is the shape a server serves (articles 12 and 13).
         """
+        if resolution.reason is not None:
+            complaint = published_string_refusal(
+                "approval-resolve-request",
+                ("properties", "reason"),
+                resolution.reason,
+                generation or self.generation,
+            )
+            if complaint is not None:
+                return self._published(ProblemCode.REQUEST_MALFORMED, complaint)
         key = (resolution.scope, resolution.approval_ref)
         if key not in self._approvals:
             return self._published(ProblemCode.APPROVAL_UNKNOWN, "approval is not known")
@@ -395,7 +460,7 @@ class Stub:
         )
         self._approvals[key] = resolved
         self._approval_records.append(resolved)
-        return Answered(resolved, CONTRACT_GENERATION)
+        return Answered(resolved, self.generation)
 
     def read_evidence(
         self, scope: str, from_sequence: int, page_size: int = _PAGE_BOUND
@@ -428,7 +493,7 @@ class Stub:
         if isinstance(verdict, Refused | CouldNotAsk):
             return verdict
         document: dict[str, object] = {
-            "contract_version": str(CONTRACT_GENERATION),
+            "contract_version": str(self.generation),
             "scope": scope,
             "from_sequence": from_sequence,
             "to_sequence": verdict.to_sequence,
@@ -436,7 +501,7 @@ class Stub:
             "verification": verdict.to_document(),
             "next_from": next_from,
         }
-        return Answered(document, CONTRACT_GENERATION)
+        return Answered(document, self.generation)
 
     def export_evidence(
         self, scope: str, from_sequence: int, to_sequence: int | None = None
@@ -475,7 +540,7 @@ class Stub:
         if isinstance(verdict, Refused | CouldNotAsk):
             return verdict
         bundle: dict[str, object] = {
-            "contract_version": str(CONTRACT_GENERATION),
+            "contract_version": str(self.generation),
             "scope": scope,
             "from_sequence": from_sequence,
             "to_sequence": verdict.to_sequence,
@@ -489,7 +554,7 @@ class Stub:
             "recovery_context": [],
         }
         bundle["manifest_hash"] = manifest_hash(bundle, version=MANIFEST_V3)
-        return Answered(bundle, CONTRACT_GENERATION)
+        return Answered(bundle, self.generation)
 
     def _record(self, decision: Decision) -> None:
         """Append this decision's effect entry to the scope's chain, as a writer does.
@@ -679,7 +744,7 @@ class Stub:
             code,
             message,
             problem_retryable(code),
-            CONTRACT_GENERATION,
+            self.generation,
             control_plane_answered=True,
         )
         return Refused(problem) if problem_class_of(problem) == "refused" else CouldNotAsk(problem)

@@ -55,6 +55,61 @@ that this file does not announce under its own release fails the packaging test.
   the deployer, under the dates Regulation (EU) 2026/1744 set, and keeps the
   constitution's article numbers apart from the Act's.
 
+## 0.4.0
+
+Contract generation 2. Upgrade the daemon first: it serves generations 2 and
+1, while a client of this release speaks generation 2 only and is answered
+`generation_unsupported` by a daemon of 0.3.3.
+
+- **Generation 2 is current, and generation 1 is deprecated in this release**
+  (since 2026-12-09). The daemon keeps serving generation 1 until a release
+  that is at least 0.6.0 and is built at least six months after that date; an
+  installed daemon never withdraws it by itself. The tree generation 1 was
+  published as in 0.3.3 is kept byte for byte under
+  `_contracts/generations/1/` of `sayfirst-contract`, with its own
+  `digests.json`, whose digest the distribution pins and the build checks.
+  `domain_schema`, `load_scenarios` and the kit's validators take the
+  generation to read.
+- **Generation 2 bounds text a caller chooses.** On the two request schemas
+  only: `correlation` is visible ASCII (`^[!-~]*$`); `reason` refuses every
+  control character (C0 with tab, carriage return and line feed, DEL and C1),
+  U+2028 and U+2029, U+061C, U+200E and U+200F, U+202A to U+202E, U+2066 to
+  U+2069 and lone surrogates — U+200C and U+200D stay accepted; a declared
+  delegation's `kind`, `via` and `name` refuse the same characters, and its
+  `status` is at most 64 bytes. A refusal is `request_malformed`, names the
+  member and does not repeat the value, and nothing is written. The patterns
+  are published as `\u` escapes; no published artefact carries such a
+  character raw. No reader is tightened: a record, an entry, a page or a
+  bundle written with these characters stays readable in both generations
+  and verifies offline as before.
+- **A request of generation 1 is accepted as it was, these characters
+  included, and recorded as generation 1.** So the daemon does not refuse
+  them from a client that declares generation 1, and it will not until
+  generation 1 is withdrawn; records written by 0.3.3 or under generation 1
+  keep them. Generation 2 protects clients that use it, not readers of what
+  others wrote: a program that displays these strings escapes them itself.
+- **Not yet refused in generation 2: a single line feed at the very end** of
+  one of these strings. The patterns are anchored as ECMA-262 reads them, and
+  the daemon's and the kit's readers still read `$` as Python does, which
+  also matches before a final line feed. The fake reads them as ECMA-262 does
+  and refuses it.
+- **Every answer is in the generation its request declared**: decisions and
+  their grant signals, the decision and approval reads, the resolution, the
+  policy status, the evidence page and export (`contract_version`) and the
+  problems refusing any of them. A decision read is answered in the
+  generation of the read, not of the ask it records. `/status` and `/whoami`
+  declare no generation and answer in generation 2, so `sayfirstd status`
+  and `whoami` of 0.3.3 cannot read a daemon of this release. A generation
+  neither 2 nor 1 is `generation_unsupported` (409), as before.
+- The scenario set of generation 2 adds `correlation_refused`. The daemon
+  and the fake replay the set of each generation they serve, the client
+  speaking that set's generation; `SocketClient` takes the generation to
+  speak.
+- A lone surrogate in a declared delegation's strings is refused as
+  `delegation_invalid` instead of failing the request as `internal`, in both
+  generations. A member name a refusal repeats (`member_unknown`) is repeated
+  escaped when it is not visible ASCII.
+
 ## 0.3.3
 
 - A new distribution, `sayfirst-daemon`, holds the name of the daemon's

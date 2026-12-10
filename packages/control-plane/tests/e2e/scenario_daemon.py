@@ -19,7 +19,7 @@ from pathlib import Path
 
 from sayfirst_contract.binding.http_unix_socket.client import SocketClient
 from sayfirst_contract.decisions import DecisionAsk
-from sayfirst_contract.generation import NegotiatedClient
+from sayfirst_contract.generation import CONTRACT_GENERATION, NegotiatedClient
 from sayfirst_contract.golden import Regime, Scenario
 from sayfirst_control_plane.adapters.nss_directory import NssAccountDirectory
 from sayfirst_control_plane.adapters.socket_server import Daemon
@@ -124,8 +124,14 @@ class DaemonSession:
         self._thread = threading.Thread(target=daemon.serve_forever, daemon=True)
         self._thread.start()
         client = DocumentSocketClient if not scenario.given.signal_channel else SocketClient
+        # The client speaks the generation of the set the scenario belongs to.
         self.client = NegotiatedClient(
-            client(Path(daemon.settings.socket_path), expected_uid=ME, timeout=10.0)
+            client(
+                Path(daemon.settings.socket_path),
+                expected_uid=ME,
+                timeout=10.0,
+                generation=scenario.generation or CONTRACT_GENERATION,
+            )
         )
 
     def pass_deadline(self) -> None:

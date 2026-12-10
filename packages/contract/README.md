@@ -12,6 +12,7 @@ dependencies. The scriptable fake is available only through the `stub` extra.
 | Scenario | Binds | Article | Expected |
 |---|---|---:|---|
 | `allow` | both | 1 | `grant=present`, `outcome=allow`, `reason=policy_allows` |
+| `correlation_refused` | both | 13 | `problem=request_malformed`, `result=refused` |
 | `deny` | both | 1 | `outcome=deny`, `reason=policy_denies` |
 | `grant_expired_by_lifetime` | client | 10 | `grant=present`, `grant_use=expired`, `outcome=allow`, `reason=policy_allows` |
 | `grant_hit_within_lifetime` | client | 10 | `grant=present`, `grant_use=hit`, `outcome=allow`, `reason=policy_allows` |

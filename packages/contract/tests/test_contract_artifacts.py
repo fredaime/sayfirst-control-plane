@@ -77,7 +77,12 @@ def test_the_pinned_generation_matches_the_marker() -> None:
     """Article 13: the executable pin is derived from the published marker."""
     marker = load_generation_marker()
     assert marker.contract_generation == CONTRACT_GENERATION
-    assert (marker.contract_generation,) == SUPPORTED_GENERATIONS
+    # The current generation, then every deprecated one whose window is open;
+    # this tree is inside the window of each generation it deprecates.
+    assert (
+        marker.contract_generation,
+        *(item.contract_generation for item in marker.deprecated_generations),
+    ) == SUPPORTED_GENERATIONS
 
 
 def test_the_problem_code_enum_matches_the_registry() -> None:
@@ -490,12 +495,17 @@ _GENERATION_ONE_REQUESTS = {
 
 
 def test_generation_one_request_members_are_frozen() -> None:
-    """Article 13: a new request member is a new generation, never an amendment."""
-    assert load_generation_marker().contract_generation == 1
-    for name, (members, required) in _GENERATION_ONE_REQUESTS.items():
-        schema = domain_schema(name)
-        assert tuple(sorted(schema["properties"])) == members, name
-        assert tuple(sorted(schema["required"])) == required, name
+    """Article 13: a new request member is a new generation, never an amendment.
+
+    Generation 1 is read from its frozen tree. Generation 2 adds and removes no
+    request member: it bounds three of them.
+    """
+    assert load_json("domain", "generation.json", generation=1)["contract_generation"] == 1  # type: ignore[index]
+    for generation in (1, CONTRACT_GENERATION):
+        for name, (members, required) in _GENERATION_ONE_REQUESTS.items():
+            schema = domain_schema(name, generation)
+            assert tuple(sorted(schema["properties"])) == members, (name, generation)
+            assert tuple(sorted(schema["required"])) == required, (name, generation)
 
 
 def test_every_scenario_ask_sends_only_generation_one_request_members() -> None:

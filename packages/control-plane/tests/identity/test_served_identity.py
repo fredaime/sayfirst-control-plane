@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 
+from sayfirst_contract.generation import CONTRACT_GENERATION
 from sayfirst_contract.transport.peer import PeerCredential
 from sayfirst_testing.doubles import FixedClock, StaticAccountDirectory
 from sayfirst_testing.platforms import requires_platform
@@ -132,7 +133,7 @@ def test_an_admitted_connection_answers_every_method_in_the_contract(make_sessio
         status, document = session.request(method, "/whoami")
         assert status == 404, method
         assert document["code"] == "operation_unknown", method
-        assert document["contract_generation"] == 1, method
+        assert document["contract_generation"] == CONTRACT_GENERATION, method
 
 
 @requires_unprivileged()

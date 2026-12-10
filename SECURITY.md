@@ -104,6 +104,29 @@ itself is not one — this software does not confine it (above). The third item
 names a claim this version cannot yet make: no deployment reaches evidence
 grade (above), and the item stands for the day one does.
 
+## Text a caller chose
+
+Some strings in a record are chosen by whoever asked, not by the daemon: the
+`correlation` of a decision request, the `reason` of an approval resolution,
+the strings of a declared delegation, and every member of an evidence bundle
+somebody hands you. Contract generation 2 (release 0.4.0) refuses control
+characters, line and paragraph separators, directional formatting characters
+and lone surrogates in the first three before anything is written, and allows
+only visible ASCII in `correlation`. That protects clients that speak
+generation 2, and no more:
+
+- Generation 1 is served beside it until its deprecation window ends (a
+  release at least 0.6.0, built at least six months after 2026-12-09). A
+  request that declares generation 1 is accepted with these characters and
+  recorded, so for a client that chooses generation 1 the daemon does not
+  refuse them.
+- Records written before 0.4.0, or under generation 1, keep them, and every
+  reader still accepts them.
+- A single line feed at the very end of such a string is not yet refused in
+  generation 2 by this tree's daemon (CHANGELOG, 0.4.0).
+
+A program that displays any of these strings to a person escapes them itself.
+
 ## Publication is a fresh repository
 
 Article 0 offers two paths to a public repository: it is **created fresh**, or

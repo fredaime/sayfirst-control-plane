@@ -34,6 +34,7 @@ EXPECTED_ABSENT: dict[str, str] = {}
 
 REPLAYED = (
     "allow",
+    "correlation_refused",
     "deny",
     "grant_miss_after_policy_version_change",
     "missing_policy",

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [project]
 name = "sayfirst-daemon"
-version = "0.3.3"
+version = "0.4.0"
 description = "Installs the open control plane's daemon; the name of its command, held by the project"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -12,7 +12,7 @@ requires-python = ">=3.12,<3.15"
 # forbids two distributions of this repository to install one — and it ships no
 # module. `tests/test_the_daemon_name_holds_a_name_and_nothing_else.py` holds
 # all of that.
-dependencies = ["sayfirst-control-plane==0.3.3"]
+dependencies = ["sayfirst-control-plane==0.4.0"]
 license = "Apache-2.0"
 
 authors = [{ name = "fredaime", email = "frederic.aime@gmail.com" }]

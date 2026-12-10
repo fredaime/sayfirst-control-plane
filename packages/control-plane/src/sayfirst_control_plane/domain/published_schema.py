@@ -55,6 +55,7 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from sayfirst_contract.artifacts import FROZEN_GENERATIONS, current_generation, domain_schema
+from sayfirst_contract.problems import printable_member
 
 #: Keywords that assert something, and are held.
 _ASSERTIONS: Final[frozenset[str]] = frozenset(
@@ -366,10 +367,12 @@ def _refuse_object(
     if schema.get("additionalProperties") is False:
         for member in value:
             if member not in properties:
+                # The name is the caller's, so it is repeated escaped.
+                shown = printable_member(str(member))
                 return (
-                    f"{where}.{member} is not a member of this generation"
+                    f"{where}.{shown} is not a member of this generation"
                     if where
-                    else f"{member} is not a member of this generation"
+                    else f"{shown} is not a member of this generation"
                 )
     for member, item in value.items():
         subschema = properties.get(member)

@@ -117,7 +117,7 @@ def test_the_command_reports_every_scenario_and_its_reason(tmp_path: Path) -> No
         assert f"{name}\tnot-applicable\t{reason}\tbound=true" in rendered
     assert "unknown_outcome\tnot-applicable\tbinds client, not server\tbound=false" in rendered
     assert "unreachable\tnot-applicable\tbinds client, not server\tbound=false" in rendered
-    assert "run\tunknown\t10 server-bound scenarios were not replayed" in rendered
+    assert "run\tunknown\t11 server-bound scenarios were not replayed" in rendered
 
 
 def test_the_command_fails_when_every_scenario_is_expected_absent() -> None:
@@ -129,7 +129,7 @@ def test_the_command_fails_when_every_scenario_is_expected_absent() -> None:
             arguments.extend(("--expected-absent", f"{name}=skeleton block not present"))
     output = StringIO()
     assert main(arguments, stdout=output) == 3
-    assert "run\tunknown\t11 server-bound scenarios were not replayed" in output.getvalue()
+    assert "run\tunknown\t12 server-bound scenarios were not replayed" in output.getvalue()
 
 
 def test_the_command_returns_zero_for_a_complete_live_run(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -164,7 +164,7 @@ def test_the_command_returns_zero_for_a_complete_live_run(tmp_path: Path, monkey
         exit_code = main(arguments, stdout=output)
 
     assert exit_code == 0
-    assert "run\tproven\t11 scenarios proven" in output.getvalue()
+    assert "run\tproven\t12 scenarios proven" in output.getvalue()
 
 
 def test_the_command_returns_one_for_a_live_disagreement(tmp_path: Path) -> None:

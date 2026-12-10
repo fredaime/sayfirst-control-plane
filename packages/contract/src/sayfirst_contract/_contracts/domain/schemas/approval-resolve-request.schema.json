@@ -13,7 +13,9 @@
       "type": "integer"
     },
     "reason": {
+      "description": "Prose in any script. Generation 2 refuses every control character (C0, DEL and C1, line breaks and tabs included), U+2028 and U+2029, the directional marks, embeddings, overrides and isolates (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and a lone surrogate; U+200C and U+200D are prose and are accepted.",
       "maxLength": 1024,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]*$",
       "type": "string"
     },
     "resolution": {
@@ -38,6 +40,6 @@
   ],
   "title": "Approval resolve request",
   "type": "object",
-  "x-contract-generation": 1,
+  "x-contract-generation": 2,
   "x-spdx-license-identifier": "Apache-2.0"
 }

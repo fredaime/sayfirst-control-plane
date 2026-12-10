@@ -41,10 +41,15 @@ from sayfirst_contract.generation import (
     NegotiatedClient,
 )
 from sayfirst_contract.golden import Scenario
-from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
+from sayfirst_contract.problems import (
+    Problem,
+    ProblemCode,
+    printable_member,
+    problem_retryable,
+)
 from sayfirst_contract.whoami import Delegation, DelegationOutOfBounds
 
-from .stub import Stub
+from .stub import Stub, published_string_refusal
 
 _ASK_MEMBERS = {
     "contract_generation",
@@ -130,6 +135,37 @@ def _status_for(problem: Problem) -> int:
     }:
         return 503
     return 500
+
+
+def _delegation_refusal(declared: object, generation: int) -> str | None:
+    """What the delegation schema of `generation` refuses in a declaration already read.
+
+    `Delegation.from_request_member` holds the shape and the byte bounds every
+    generation shares; the strings' patterns and the status bound are a
+    generation's own, read from its schema.
+    """
+    if not isinstance(declared, Mapping):
+        return None
+    link = ("properties", "chain", "items", "properties")
+    for item in declared.get("chain") or ():
+        if not isinstance(item, Mapping):
+            continue
+        for member in ("kind", "via", "name"):
+            value = item.get(member)
+            if isinstance(value, str):
+                complaint = published_string_refusal(
+                    "delegation", (*link, member), value, generation
+                )
+                if complaint is not None:
+                    return f"delegation chain {complaint}"
+    status = declared.get("status")
+    if isinstance(status, str):
+        complaint = published_string_refusal(
+            "delegation", ("properties", "status"), status, generation
+        )
+        if complaint is not None:
+            return f"delegation {complaint}"
+    return None
 
 
 def _known_path(path: str) -> bool:
@@ -419,7 +455,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         assert isinstance(document, dict)
         if target.query:
-            member = next(iter(parse_qs(target.query, keep_blank_values=True)), "query")
+            member = printable_member(
+                next(iter(parse_qs(target.query, keep_blank_values=True)), "query")
+            )
             self._send_problem(
                 _problem(
                     ProblemCode.MEMBER_UNKNOWN,
@@ -435,7 +473,7 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(ask, Problem):
                 self._send_problem(ask)
                 return
-            result = self.stub.ask_decision(ask)
+            result = self.stub.ask_decision(ask, generation=self.generation)
             if selects_stream(self.headers.get("Accept")):
                 self._send_stream(result, ask)
             else:
@@ -450,7 +488,7 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(resolution, Problem):
                 self._send_problem(resolution)
                 return
-            self._send_result(self.stub.resolve_approval(resolution))
+            self._send_result(self.stub.resolve_approval(resolution, generation=self.generation))
             return
         raise AssertionError("a recognized operation was not handled")
 
@@ -462,7 +500,8 @@ class _Handler(BaseHTTPRequestHandler):
             _problem(
                 ProblemCode.MEMBER_UNKNOWN,
                 "request member is not defined",
-                member=unknown,
+                # The caller chose the name, so it is repeated escaped.
+                member=printable_member(unknown),
             )
         )
         return True
@@ -489,19 +528,29 @@ class _Handler(BaseHTTPRequestHandler):
                 "arguments_digest is malformed",
                 member="arguments_digest",
             )
+        generation = self.generation or CONTRACT_GENERATION
         correlation = document.get("correlation")
-        if correlation is not None and (not isinstance(correlation, str) or len(correlation) > 128):
+        if correlation is not None and (
+            not isinstance(correlation, str)
+            or published_string_refusal(
+                "decision-ask-request", ("properties", "correlation"), correlation, generation
+            )
+            is not None
+        ):
             return _problem(
                 ProblemCode.REQUEST_MALFORMED,
                 "correlation is malformed",
                 member="correlation",
             )
+        declared = document.get("delegation")
         try:
             # Read for its bounds alone (rule D3). Nothing the peer declares
             # changes who it is, so nothing here reaches the decision.
-            Delegation.from_request_member(document.get("delegation"))
+            Delegation.from_request_member(declared)
         except DelegationOutOfBounds as error:
             return _problem(ProblemCode.DELEGATION_INVALID, str(error), member="delegation")
+        if (complaint := _delegation_refusal(declared, generation)) is not None:
+            return _problem(ProblemCode.REQUEST_MALFORMED, complaint, member="delegation")
         return DecisionAsk(capability, scope, digest, correlation)
 
     def _read_resolution(
@@ -528,7 +577,16 @@ class _Handler(BaseHTTPRequestHandler):
         reason = document.get("reason")
         if not isinstance(scope, str) or _SCOPE.fullmatch(scope) is None:
             return _problem(ProblemCode.REQUEST_MALFORMED, "scope is malformed", member="scope")
-        if reason is not None and (not isinstance(reason, str) or len(reason) > 1024):
+        if reason is not None and (
+            not isinstance(reason, str)
+            or published_string_refusal(
+                "approval-resolve-request",
+                ("properties", "reason"),
+                reason,
+                self.generation or CONTRACT_GENERATION,
+            )
+            is not None
+        ):
             return _problem(ProblemCode.REQUEST_MALFORMED, "reason is malformed", member="reason")
         return ApprovalResolution(scope, approval_ref, resolution, reason)
 
@@ -594,7 +652,14 @@ class _SocketSession:
         #: rather than through the published client — a refusal the client
         #: cannot produce, because it always sends the member — needs it.
         self.socket_path = self._context.__enter__()
-        self.client = NegotiatedClient(SocketClient(self.socket_path, expected_uid=os.geteuid()))
+        # The client speaks the generation of the set the scenario belongs to.
+        self.client = NegotiatedClient(
+            SocketClient(
+                self.socket_path,
+                expected_uid=os.geteuid(),
+                generation=scenario.generation or CONTRACT_GENERATION,
+            )
+        )
 
     def pass_deadline(self) -> None:
         self._now += timedelta(seconds=61)

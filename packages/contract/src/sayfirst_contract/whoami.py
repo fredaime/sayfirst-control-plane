@@ -249,7 +249,17 @@ class Delegation:
 
 
 def _bounded(value: str, limit: int, member: str) -> str:
-    if len(value.encode()) > limit:
+    try:
+        width = len(value.encode())
+    except UnicodeEncodeError:
+        # A lone surrogate has no UTF-8 form, so it is not inside a bound
+        # counted in UTF-8 bytes. `json.loads` produces one, and measuring it
+        # raised out of the request instead of refusing it (article 1). The
+        # value itself is not repeated.
+        raise DelegationOutOfBounds(
+            f"delegation {member} is not UTF-8, and its bound is counted in UTF-8 bytes"
+        ) from None
+    if width > limit:
         raise DelegationOutOfBounds(f"delegation {member} is longer than {limit} bytes")
     return value
 

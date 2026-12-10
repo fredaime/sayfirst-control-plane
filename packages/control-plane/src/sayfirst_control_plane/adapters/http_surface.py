@@ -30,7 +30,12 @@ from sayfirst_contract.binding.http_unix_socket.routes import (
 )
 from sayfirst_contract.decisions import DecisionAsk
 from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
-from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
+from sayfirst_contract.problems import (
+    Problem,
+    ProblemCode,
+    printable_member,
+    problem_retryable,
+)
 from sayfirst_contract.whoami import DelegationOutOfBounds
 
 from ..application.evidence_emitter import (
@@ -568,7 +573,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._send_problem(
             "request_malformed",
             "this daemon reads a body framed by Content-Length; "
-            f"Transfer-Encoding: {encoding} is not read",
+            # The header's value is the caller's, so it is repeated escaped.
+            f"Transfer-Encoding: {printable_member(encoding.strip())} is not read",
         )
         return None
 
@@ -991,7 +997,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         generation = self._request_generation
         unknown = sorted(set(document) - _members(schema, generation))
         if unknown:
-            self._send_problem("member_unknown", f"{unknown[0]} is not a request member")
+            self._send_problem(
+                "member_unknown", f"{printable_member(unknown[0])} is not a request member"
+            )
             return False
         complaint = refused_by(document, schema, generation)
         if complaint is not None:

@@ -303,8 +303,11 @@ def load_scenarios(
 
 
 def schema_examples() -> Mapping[str, Mapping[str, object]]:
-    """Representative documents used to exercise every published schema."""
-    generation = 1
+    """Representative documents used to exercise every published schema.
+
+    In the current generation, whose schemas they are read against.
+    """
+    generation = current_generation()
     instant = "2026-09-04T00:00:00+00:00"
     digest = "sha256:" + "0" * 64
     return {
@@ -489,7 +492,7 @@ def schema_examples() -> Mapping[str, Mapping[str, object]]:
             "grades": [{"connection_id": "connection-1", "grade": "unverified"}],
         },
         "evidence-page-result": {
-            "contract_version": "1",
+            "contract_version": str(generation),
             "scope": "local",
             "from_sequence": 1,
             "to_sequence": None,
@@ -511,7 +514,7 @@ def schema_examples() -> Mapping[str, Mapping[str, object]]:
             "next_from": None,
         },
         "evidence-export-result": {
-            "contract_version": "1",
+            "contract_version": str(generation),
             "scope": "local",
             "from_sequence": 1,
             "to_sequence": None,
