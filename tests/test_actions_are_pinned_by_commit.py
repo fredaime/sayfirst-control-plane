@@ -14,13 +14,12 @@ The one thing the parser cannot see is a comment, so the trailing `# vX.Y.Z`
 on a `uses:` line is read from the text and must be the release the table
 records for that commit.
 
-`tests/pin_guard_plants.json` holds the planted files: each must be refused,
+`tests/pin_guard_plants.py` holds the planted files: each must be refused,
 except the ones whose label begins CONTROL or LEGIT, which must pass.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import unicodedata
 from pathlib import Path
@@ -28,6 +27,7 @@ from typing import Any
 
 import pytest
 import yaml
+from pin_guard_plants import PLANTS
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
@@ -48,6 +48,9 @@ DOCKER = re.compile(r"docker://\S+@sha256:[0-9a-f]{64}")
 DIGEST = re.compile(r".+@sha256:[0-9a-f]{64}")
 NOTE = re.compile(r"uses:\s*(?P<ref>[^\s#]+)\s+#\s*(?P<note>.*?)\s*$")
 GUARDED_KEYS = ("uses", "image", "container")
+#: Characters PyYAML (YAML 1.1) reads as line ends and a YAML 1.2 reader does
+#: not: a `uses:` can hide behind a comment for one reader and not the other.
+AMBIGUOUS_BREAKS = ("\u0085", "\u2028", "\u2029")
 
 
 def _files(root: Path) -> list[Path]:
@@ -74,7 +77,11 @@ class _Strict(yaml.SafeLoader):
         seen: set[Any] = set()
         for key_node, _ in node.value:
             key = self.construct_object(key_node, deep=True)
-            if key in seen:
+            try:
+                repeated = key in seen
+            except TypeError as error:
+                raise yaml.YAMLError(f"a key that cannot be compared: {key!r}") from error
+            if repeated:
                 raise yaml.YAMLError(f"duplicate key {key!r}")
             seen.add(key)
         return super().construct_mapping(node, deep)
@@ -122,14 +129,18 @@ def _image_problems(where: str, value: Any) -> list[str]:
 
 
 def _problems(name: str, text: str, root: Path = REPOSITORY) -> list[str]:
+    if any(character in text for character in AMBIGUOUS_BREAKS):
+        return [f"{name}: a line separator that readers of YAML do not agree on"]
     try:
         tree = _load(text)
-    except yaml.YAMLError as error:
+    except (yaml.YAMLError, ValueError, KeyError, TypeError) as error:
         return [f"{name}: does not load as one YAML document: {error}"]
     problems: list[str] = []
     for path, key, value in _walk(tree):
-        where = f"{name}{path}/{key}"
+        where = f"{name}{path}/{key!r}" if not isinstance(key, str) else f"{name}{path}/{key}"
         if not isinstance(key, str):
+            if not (path == "" and key is True):  # YAML 1.1 reads a top-level `on` as true
+                problems.append(f"{where}: a key that is not a string: {key!r}")
             continue
         folded = unicodedata.normalize("NFKC", key).casefold()
         if folded in GUARDED_KEYS and key != folded:
@@ -146,7 +157,9 @@ def _problems(name: str, text: str, root: Path = REPOSITORY) -> list[str]:
                     problems.extend(_image_problems(f"{where}/{service}", body))
             else:
                 problems.append(f"{where}: services that is not a mapping")
-        if key == "image" and path == "/runs" and str(value).startswith("docker://"):
+        if key == "using" and path == "/runs" and str(value).lower() == "docker":
+            problems.append(f"{where}: a Docker action is not read; use a composite action")
+        if key == "image" and path == "/runs" and str(value).lower().startswith("docker://"):
             problems.extend(_image_problems(where, value))
     for number, line in enumerate(text.splitlines(), 1):
         if line.lstrip().startswith("#"):
@@ -169,7 +182,7 @@ def _uses_problems(where: str, value: Any, root: Path) -> list[str]:
         if _local_target(value, root) is None:
             return [f"{where}: {value} names a local action that is not among the files read"]
         return []
-    if value.startswith("docker://"):
+    if value.lower().startswith("docker://"):
         return [] if DOCKER.fullmatch(value) else [f"{where}: {value} is not pinned by digest"]
     pinned = PINNED.fullmatch(value)
     if not pinned:
@@ -198,8 +211,10 @@ def test_every_use_is_pinned_by_a_known_commit_and_every_image_by_digest() -> No
 
 
 def _plants() -> dict[str, dict[str, str]]:
-    path = Path(__file__).with_name("pin_guard_plants.json")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return {
+        label: {path: "".join(lines) for path, lines in files.items()}
+        for label, files in PLANTS.items()
+    }
 
 
 def _verdict(label: str, files: dict[str, str], tmp: Path) -> list[str]:
