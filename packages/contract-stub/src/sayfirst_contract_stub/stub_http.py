@@ -212,6 +212,17 @@ class _Handler(BaseHTTPRequestHandler):
     #: fake serves; `None` before, and for the two reads that declare none.
     generation: int | None = None
 
+    def _note_query_generation(self) -> None:
+        """Answer in the generation the request line declares, once it is known.
+
+        As a daemon does for an admitted request: a refusal given before the
+        route reads the generation is in the declared one when it is served,
+        and in the oldest one served otherwise.
+        """
+        query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        if _generation_problem(_query_document(query)) is None and "contract_generation" in query:
+            self.generation = int(query["contract_generation"][0])
+
     def _generation_problem(self, document: object) -> Problem | None:
         problem = _generation_problem(document)
         if problem is None and isinstance(document, dict):
@@ -322,6 +333,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self.generation = None
+        self._note_query_generation()
         target = urlsplit(self.path)
         if target.path == "/status":
             self._send_result(self.stub.read_status())
@@ -443,6 +455,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         self.generation = None
+        self._note_query_generation()
         target = urlsplit(self.path)
         resolution_match = re.fullmatch(r"/approvals/([^/]+)/resolution", target.path)
         if target.path != "/decisions" and resolution_match is None:
@@ -594,6 +607,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _answer_unknown_method(self) -> None:
         self.generation = None
+        self._note_query_generation()
         self._send_problem(
             _problem(ProblemCode.OPERATION_UNKNOWN, "operation is not defined"),
             _unknown_operation_status(urlsplit(self.path).path),

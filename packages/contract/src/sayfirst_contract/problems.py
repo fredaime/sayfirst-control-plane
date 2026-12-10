@@ -202,6 +202,23 @@ def is_admission_refusal(problem: Problem, generation: object) -> bool:
     )
 
 
+def carried_problem(document: object) -> str:
+    """What a refusal in another generation said it was, as a clause to append.
+
+    A client that cannot read an answer of another generation does not act on
+    it, but the code it carried is still the best thing a person can be shown
+    about why — the far end may have refused before it read the generation at
+    all. Repeated escaped, since it comes from the far end. Empty when there is
+    no code to repeat.
+    """
+    if not isinstance(document, Mapping):
+        return ""
+    code = document.get("code")
+    if not isinstance(code, str) or not code:
+        return ""
+    return f"; it carried the problem {printable_member(code)}"
+
+
 def printable_member(name: str) -> str:
     """A request member's name as a refusal may repeat it to the caller.
 

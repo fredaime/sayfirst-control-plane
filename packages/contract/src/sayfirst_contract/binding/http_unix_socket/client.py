@@ -24,6 +24,7 @@ from ...policy import PolicyStatus
 from ...problems import (
     Problem,
     ProblemCode,
+    carried_problem,
     is_admission_refusal,
     problem_class_of,
     problem_retryable,
@@ -404,7 +405,7 @@ class SocketClient:
                 return _client_problem(
                     ProblemCode.GENERATION_UNSUPPORTED,
                     f"response echoed contract generation {generation!r}, expected "
-                    f"{self.generation}",
+                    f"{self.generation}{carried_problem(payload)}",
                     generation=generation,
                 )
             # The class is the registry's, read once for both clients of this

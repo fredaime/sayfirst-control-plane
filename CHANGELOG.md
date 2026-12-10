@@ -105,18 +105,32 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   declare no generation and answer in generation 2, so `sayfirstd status`
   and `whoami` of 0.3.3 cannot read a daemon of this release. A generation
   neither 2 nor 1 is `generation_unsupported` (409), as before.
-- **A refusal given before the request's generation is read is in the oldest
-  generation served**, generation 1 for as long as it is served: the
-  refusals of a peer that is not admitted (`peer_not_admitted`,
+- **A refusal given before the request's generation is known is in the
+  oldest generation served**, generation 1 for as long as it is served. For a
+  peer that is not admitted that is every refusal (`peer_not_admitted`,
   `peer_uid_unmapped`, `peer_credential_unavailable`, and
-  `principal_groups_unavailable` where it is given before reading), whose
-  body is never read, and the refusals of a request that declares no
-  generation this daemon speaks or names no operation. A client of 0.3.3 is
-  told what a daemon of 0.3.3 told it, by the same code and the same
-  message. The clients of this release accept those four admission refusals
+  `principal_groups_unavailable` where it is given before reading): its body
+  is never read. For an admitted request the daemon first reads the
+  generation where it already can — the query of the request line, or a body
+  it has read within its bound — and a refusal given before the route itself
+  reads it is in that generation when it is served: an unknown operation, an
+  operation this deployment does not serve (a daemon composed without a
+  policy authority refuses the decision, approval and evidence reads and the
+  resolution as `operation_unknown`), a framing it does not read on a read
+  that declares its generation in its query. The
+  generation is unknown, and the refusal in the oldest generation, only where
+  nothing that declares it was read: a body past the 65 536 bytes the daemon
+  reads or framed in a way it does not read, a request line it could not
+  parse, and a request that declares no generation it speaks. A client of
+  0.3.3 is told what a daemon of 0.3.3 told it, by the same code and the same
+  message. The clients of this release accept the four admission refusals
   under any generation they know and report them by their own reason
-  (`ADMISSION_REFUSALS`); any other answer that echoes another generation
-  than the one asked in is still `generation_unsupported`.
+  (`ADMISSION_REFUSALS`); any other answer that echoes another generation than
+  the one asked in is still `generation_unsupported`, a « could not ask »,
+  whose message now names the code the answer carried. So a refusal of class
+  « refused » that a daemon could only give in the oldest generation — a body
+  past the bound, above all — reaches a client of this release as « could not
+  ask » where a client of 0.3.3 reads « refused ».
 - The scenario set of generation 2 adds `correlation_refused`. The daemon
   and the fake replay the set of each generation they serve, the client
   speaking that set's generation; `SocketClient` takes the generation to

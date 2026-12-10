@@ -652,10 +652,38 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _note_declared_generation(self, declared: object) -> None:
+        """Answer in the generation a request declared, as soon as it is known.
+
+        Called only once `_guard` has admitted the peer, and only with what has
+        already been read: the query of the request line, or a body already
+        read within its bound. A generation this server does not serve changes
+        nothing, and the refusal that follows is in the oldest one served.
+        Without this, a refusal of an admitted request given before its route
+        reads the generation — an operation this deployment does not serve, a
+        framing it does not read — came back in another generation than the
+        one asked in, and a client of the later generation could not read it
+        (article 13).
+        """
+        if self._request_generation is not None:
+            return
+        if isinstance(declared, str):
+            try:
+                declared = int(declared)
+            except ValueError:
+                return
+        if is_published_integer(declared) and int(declared) in SUPPORTED_GENERATIONS:  # type: ignore[call-overload]
+            self._request_generation = int(declared)  # type: ignore[call-overload]
+
+    def _note_query_generation(self) -> None:
+        query = parse_qsl(urlsplit(self.path).query, keep_blank_values=True)
+        self._note_declared_generation(_one(query, "contract_generation"))
+
     def do_GET(self) -> None:
         if not self._guard():
             return
         assert self.identity is not None
+        self._note_query_generation()
         if self._consume_body() is None:
             return
         split = urlsplit(self.path)
@@ -859,9 +887,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         assert self.identity is not None
+        self._note_query_generation()
         raw = self._consume_body()
         if raw is None:
             return
+        read = self._document(raw)
+        if isinstance(read, dict):
+            self._note_declared_generation(read.get("contract_generation"))
         target = urlsplit(self.path).path
         matched = match_target("POST", target)
         if matched is None:
@@ -1224,6 +1256,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         """
         if not self._guard():
             return
+        self._note_query_generation()
         if self._consume_body() is None:  # whatever it framed, so the stream stays framed
             return
         self._send_problem("operation_unknown", "operation is not defined")

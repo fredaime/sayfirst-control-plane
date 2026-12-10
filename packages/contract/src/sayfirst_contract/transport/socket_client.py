@@ -37,6 +37,7 @@ from ..policy import PolicyStatus
 from ..problems import (
     Problem,
     ProblemCode,
+    carried_problem,
     is_admission_refusal,
     problem_class_of,
     problem_retryable,
@@ -318,7 +319,8 @@ class VerifiedConnection:
             return _problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
                 f"this connection was opened on contract generation "
-                f"{self.negotiated_generation} and the answer echoes {echoed}",
+                f"{self.negotiated_generation} and the answer echoes {echoed}"
+                f"{carried_problem(document) if status != 200 else ''}",
                 generation=echoed,
             )
         return None
