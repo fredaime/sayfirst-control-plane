@@ -9,7 +9,7 @@ is. The members are the suspended decision's own — `principal`,
 publishes them — and they are taken from what the daemon kept when the ask was
 decided, never from the act that resolves the wait (articles 3 and 6).
 
-The end-to-end walk of the same finding over a real daemon is
+The end-to-end walk of the same property over a real daemon is
 `packages/control-plane/tests/e2e/test_an_approval_names_what_it_waits_on.py`;
 this module holds what one process can vary and a per-user daemon cannot: two
 different requesters.
@@ -44,10 +44,10 @@ from sayfirst_control_plane.ports.policy_store import (
 from sayfirst_testing.schemas import validate_document
 
 START = datetime(2026, 9, 15, 12, tzinfo=UTC)
-EXPECTED_DIGEST = "sha256:" + "1" * 64
-UNEXPECTED_DIGEST = "sha256:" + "2" * 64
+FIRST_DIGEST = "sha256:" + "1" * 64
+SECOND_DIGEST = "sha256:" + "2" * 64
 BUILD = Principal("process", 1001, "build", (2001,), ("ci",))
-INTRUDER = Principal("process", 1002, "intruder", (2001,), ("ci",))
+DEPLOY = Principal("process", 1002, "deploy", (2001,), ("ci",))
 PERSON = "user:reviewer"
 
 _POLICY = (
@@ -55,9 +55,9 @@ _POLICY = (
     b"[revision]\n"
     b'reason = "a reviewed change"\n'
     b"[[rule]]\n"
-    b'id = "payments-wait"\n'
+    b'id = "review-wait"\n'
     b'capability = "example.waits"\n'
-    b'principals = ["user:build", "user:intruder"]\n'
+    b'principals = ["user:build", "user:deploy"]\n'
     b'outcome = "suspend"\n'
     b'reason = "one person reviews this effect"\n'
     b"review_deadline_seconds = 60\n"
@@ -121,18 +121,18 @@ def _recorded(decisions: MemoryDecisionStore, decision_ref: str) -> dict[str, ob
 
 def test_two_waits_on_one_capability_name_two_requesters_and_two_digests(tmp_path) -> None:  # type: ignore[no-untyped-def]
     service, decisions, _ = _service(tmp_path)
-    expected = _suspend(service, BUILD, EXPECTED_DIGEST)
-    unexpected = _suspend(service, INTRUDER, UNEXPECTED_DIGEST)
+    first_ask = _suspend(service, BUILD, FIRST_DIGEST)
+    second_ask = _suspend(service, DEPLOY, SECOND_DIGEST)
     routes = ApprovalRoutes(service)
 
     read = {
         decision.approval_ref: routes.read("local", decision.approval_ref)
-        for decision in (expected, unexpected)
+        for decision in (first_ask, second_ask)
     }
 
     for decision, principal, digest in (
-        (expected, BUILD, EXPECTED_DIGEST),
-        (unexpected, INTRUDER, UNEXPECTED_DIGEST),
+        (first_ask, BUILD, FIRST_DIGEST),
+        (second_ask, DEPLOY, SECOND_DIGEST),
     ):
         document = read[decision.approval_ref]
         validate_document(document, "approval-result")
@@ -142,7 +142,7 @@ def test_two_waits_on_one_capability_name_two_requesters_and_two_digests(tmp_pat
             "name": principal.user_name,
         }
         assert document["arguments_digest"] == digest
-        assert document["rule_id"] == "payments-wait"
+        assert document["rule_id"] == "review-wait"
         recorded = _recorded(decisions, decision.decision_ref)
         for member in ("principal", "arguments_digest", "rule_id"):
             assert document[member] == recorded[member], member
@@ -153,7 +153,7 @@ def test_two_waits_on_one_capability_name_two_requesters_and_two_digests(tmp_pat
 
 def test_the_resolution_names_the_suspended_question_and_not_the_act(tmp_path) -> None:  # type: ignore[no-untyped-def]
     service, decisions, clock = _service(tmp_path)
-    suspended = _suspend(service, INTRUDER, UNEXPECTED_DIGEST)
+    suspended = _suspend(service, DEPLOY, SECOND_DIGEST)
     clock.advance(5)
     assert suspended.approval_ref is not None
 
@@ -164,7 +164,7 @@ def test_the_resolution_names_the_suspended_question_and_not_the_act(tmp_path) -
             "scope": "local",
             "approval_ref": suspended.approval_ref,
             "resolution": "reject",
-            "reason": "not this payee",
+            "reason": "not now",
         },
         person=PERSON,
     )
@@ -175,8 +175,8 @@ def test_the_resolution_names_the_suspended_question_and_not_the_act(tmp_path) -
     recorded = _recorded(decisions, suspended.decision_ref)
     assert resolved["principal"] == recorded["principal"]
     assert resolved["principal"] != {"kind": "user", "uid": 0, "name": "reviewer"}
-    assert resolved["arguments_digest"] == UNEXPECTED_DIGEST == recorded["arguments_digest"]
-    assert resolved["rule_id"] == "payments-wait" == recorded["rule_id"]
+    assert resolved["arguments_digest"] == SECOND_DIGEST == recorded["arguments_digest"]
+    assert resolved["rule_id"] == "review-wait" == recorded["rule_id"]
 
 
 def test_an_ask_that_pinned_no_digest_reads_null_as_its_decision_does(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -194,7 +194,7 @@ def test_an_ask_that_pinned_no_digest_reads_null_as_its_decision_does(tmp_path) 
 
 def test_a_record_cannot_name_a_requester_its_question_does_not() -> None:
     """Article 3: the principal a person reads is the one a re-ask is matched by."""
-    question = Question("local", "user:build", "example.waits", EXPECTED_DIGEST)
+    question = Question("local", "user:build", "example.waits", FIRST_DIGEST)
     with pytest.raises(ValueError, match="requester is the principal its question names"):
         Approval(
             approval_ref="approval-1",
@@ -202,5 +202,5 @@ def test_a_record_cannot_name_a_requester_its_question_does_not() -> None:
             question=question,
             requested_at=START,
             deadline=START + timedelta(seconds=60),
-            requester=Requester("process", 1002, "intruder"),
+            requester=Requester("process", 1002, "deploy"),
         )

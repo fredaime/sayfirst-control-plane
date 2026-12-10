@@ -5,8 +5,8 @@ Article 12 asks one person to answer one suspended effect, and a person can
 only answer the effect the document they read describes. Two asks of the same
 capability by the same program, with different arguments, open two waits: the
 store already tells them apart by the four facts of the question. What a reader
-is served must tell them apart too, or the person approves a reference and not
-an effect — the one they were handed, whichever it is.
+is served must tell them apart too, so that a person answers an effect and
+not only a reference.
 
 So the approval document names what the suspended decision recorded: the
 principal that asked, in the shape the decision record publishes for it; the
@@ -31,9 +31,9 @@ from sayfirst_boundary.digest import arguments_digest
 from sayfirst_contract.approvals import ApprovalResolution, Resolution
 from sayfirst_contract.client import Answered
 
-#: The two payments of the finding: one an operator expects, one they would not.
-EXPECTED = {"amount": 120, "to": "ACME"}
-UNEXPECTED = {"amount": 950000, "to": "ATTACKER"}
+#: Two sets of arguments for one capability, so two questions and two waits.
+FIRST = {"item": "a", "count": 1}
+SECOND = {"item": "b", "count": 2}
 
 #: The members of a document that differ between any two waits whatever they
 #: wait on: their own references and the instants they were opened at.
@@ -58,23 +58,23 @@ def _what_it_waits_on(document: dict[str, object]) -> dict[str, object]:
 def test_two_waits_on_one_capability_name_their_requester_digest_and_rule(daemon) -> None:  # type: ignore[no-untyped-def]
     running = daemon(SUSPEND)
     reader = running.client()
-    expected = _suspends(running, EXPECTED)
-    unexpected = _suspends(running, UNEXPECTED)
-    assert expected.approval_ref != unexpected.approval_ref, "two questions, two waits"
+    first_wait = _suspends(running, FIRST)
+    second_wait = _suspends(running, SECOND)
+    assert first_wait.approval_ref != second_wait.approval_ref, "two questions, two waits"
 
     documents = {}
-    for suspended in (expected, unexpected):
+    for suspended in (first_wait, second_wait):
         read = reader.read_approval("local", suspended.approval_ref)
         assert isinstance(read, Answered), read
         documents[suspended.approval_ref] = read.value.to_document()
     first, second = documents.values()
-    # The finding itself: once its own references and instants are set aside,
+    # Once its own references and instants are set aside,
     # a document must still say which effect the person is answering.
     assert _what_it_waits_on(first) != _what_it_waits_on(second), (
         "two waits on different arguments are served as the same question"
     )
 
-    for suspended, arguments in ((expected, EXPECTED), (unexpected, UNEXPECTED)):
+    for suspended, arguments in ((first_wait, FIRST), (second_wait, SECOND)):
         document = documents[suspended.approval_ref]
         decision = reader.read_decision("local", suspended.decision_ref)
         assert isinstance(decision, Answered), decision
@@ -95,7 +95,7 @@ def test_two_waits_on_one_capability_name_their_requester_digest_and_rule(daemon
     # The resolution answers the same document: what the person approved is
     # named on the record of the act, and the act names none of it.
     approved = reader.resolve_approval(
-        ApprovalResolution("local", expected.approval_ref, Resolution.APPROVE, "the 120 one")
+        ApprovalResolution("local", first_wait.approval_ref, Resolution.APPROVE, "the first one")
     )
     assert isinstance(approved, Answered), approved
     resolved = approved.value.to_document()

@@ -178,7 +178,7 @@ def test_the_reader_reads_what_the_wait_is_about() -> None:
         resolved_at=None,
         principal={"kind": "user", "uid": 1000, "name": "build"},
         arguments_digest=digest,
-        rule_id="payments-wait",
+        rule_id="review-wait",
     )
 
     approval = Approval.from_document(document)
@@ -190,7 +190,7 @@ def test_the_reader_reads_what_the_wait_is_about() -> None:
         "build",
     )
     assert approval.arguments_digest == digest
-    assert approval.rule_id == "payments-wait"
+    assert approval.rule_id == "review-wait"
     assert approval.extra == {}
     assert approval.to_document() == document
 
