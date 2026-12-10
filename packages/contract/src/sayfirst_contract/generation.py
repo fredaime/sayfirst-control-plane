@@ -141,6 +141,15 @@ SUPPORTED_GENERATIONS: Final[tuple[int, ...]] = supported_generations(
     release=DISTRIBUTION_RELEASE,
 )
 
+UNREAD_REQUEST_GENERATION: Final[int] = min(SUPPORTED_GENERATIONS)
+"""The generation of a refusal given before the request's own generation is read.
+
+The oldest generation served: a refusal of a peer that is not admitted is
+given before any byte of its request is read, and a client of the oldest
+generation still served — which knows nothing of the later ones — reads it
+exactly as it did before they existed. `ADMISSION_REFUSALS` in `problems` is
+what a client of a later generation accepts under it."""
+
 
 class NegotiatedClient:
     """A domain client that stops operations after incompatible negotiation."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import socket
+from dataclasses import replace
 from datetime import UTC, datetime
 from http import HTTPStatus
 from threading import Lock
@@ -184,10 +185,11 @@ class DecisionRoutes:
             **({} if evidence is None else {"evidence": evidence}),
         )
         if isinstance(answer, DecisionProblem):
-            writer.document(
-                answer.problem.to_document(),
-                status=self._problem_status(answer.problem),
-            )
+            # Answered in the generation the ask was made in, whatever the
+            # service stamped a refusal with (article 13).
+            problem = replace(answer.problem, contract_generation=question.generation)
+            answer = DecisionProblem(problem)
+            writer.document(problem.to_document(), status=self._problem_status(problem))
         elif answer.grant is None:
             if signal_channel:
                 writer.start_stream()

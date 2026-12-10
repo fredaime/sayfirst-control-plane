@@ -385,30 +385,6 @@ class DecisionService:
         deliver: Callable[[DecisionAnswer], None] | None = None,
         evidence: DecisionEvidence | None = None,
     ) -> DecisionAnswer | DecisionProblem:
-        """Decide, and answer in the generation the question was asked in.
-
-        A refusal is answered in that generation like a decision is (article
-        13): the problems below are built once, without one, and take the
-        question's here.
-        """
-        answer = self._ask(
-            question,
-            grant_connection=grant_connection,
-            signal_writer=signal_writer,
-            deliver=deliver,
-        )
-        if isinstance(answer, DecisionProblem):
-            return DecisionProblem(replace(answer.problem, contract_generation=question.generation))
-        return answer
-
-    def _ask(
-        self,
-        question: DecisionQuestion,
-        *,
-        grant_connection: bool = False,
-        signal_writer: Callable[[GrantSignal], None] | None = None,
-        deliver: Callable[[DecisionAnswer], None] | None = None,
-    ) -> DecisionAnswer | DecisionProblem:
         """Decide, record, deliver the answer, and only then register its grant.
 
         `evidence` builds the decision's effect entry before the answer leaves
@@ -1182,7 +1158,10 @@ class DecisionService:
         complaint = refused_by(document, _ASK_SCHEMA, question.generation)
         if complaint is None:
             return None
-        return DecisionService._problem(ProblemCode.REQUEST_MALFORMED, complaint)
+        return replace(
+            DecisionService._problem(ProblemCode.REQUEST_MALFORMED, complaint),
+            contract_generation=question.generation,
+        )
 
     @staticmethod
     def _problem(code: ProblemCode, message: str) -> Problem:

@@ -35,7 +35,11 @@ from sayfirst_contract.evidence import (
     verify_chain,
     verify_export,
 )
-from sayfirst_contract.generation import CONTRACT_GENERATION, NegotiatedClient
+from sayfirst_contract.generation import (
+    CONTRACT_GENERATION,
+    UNREAD_REQUEST_GENERATION,
+    NegotiatedClient,
+)
 from sayfirst_contract.golden import Scenario, load_scenarios
 from sayfirst_contract.policy import ProjectionStep
 from sayfirst_contract.problems import ProblemCode
@@ -259,7 +263,7 @@ def test_an_unknown_route_answers_operation_unknown(tmp_path: Path) -> None:
             status, problem = request(socket_path, method, target)
             assert status in {404, 405}
             assert problem["code"] == "operation_unknown"
-            assert problem["contract_generation"] == CONTRACT_GENERATION
+            assert problem["contract_generation"] == UNREAD_REQUEST_GENERATION
 
 
 def test_every_unlisted_method_answers_a_problem_document(tmp_path: Path) -> None:
@@ -275,7 +279,7 @@ def test_every_unlisted_method_answers_a_problem_document(tmp_path: Path) -> Non
             assert "content-type: application/json" in headers
             problem = json.loads(body)
             assert problem["code"] == "operation_unknown"
-            assert problem["contract_generation"] == CONTRACT_GENERATION
+            assert problem["contract_generation"] == UNREAD_REQUEST_GENERATION
 
 
 def test_the_socket_file_is_private(tmp_path: Path) -> None:

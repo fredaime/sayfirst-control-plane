@@ -37,6 +37,7 @@ from ..policy import PolicyStatus
 from ..problems import (
     Problem,
     ProblemCode,
+    is_admission_refusal,
     problem_class_of,
     problem_retryable,
     read_problem,
@@ -292,7 +293,7 @@ class VerifiedConnection:
     def verified(self) -> bool:
         return self.server_credential.uid == self.expected_uid
 
-    def _echoed_generation(self, document: object) -> Problem | None:
+    def _echoed_generation(self, document: object, status: int = 200) -> Problem | None:
         """The published refusal when a response does not speak this connection's generation.
 
         Article 13: the generation is echoed on every response and recorded by
@@ -308,6 +309,11 @@ class VerifiedConnection:
         problem = negotiate_generation(SUPPORTED_GENERATIONS, echoed)
         if problem is not None:
             return problem
+        if status != 200 and is_admission_refusal(read_problem(document), echoed):
+            # Given before the far end read which generation this request
+            # speaks, so stamped with the oldest it serves: it stands with
+            # its own reason. Only these refusals, and never an answer.
+            return None
         if echoed != self.negotiated_generation:
             return _problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
@@ -429,7 +435,7 @@ class VerifiedConnection:
         transport answers it like every other client of the contract.
         """
         status, document = self._request("GET", STATUS_TARGET)
-        if (refusal := self._echoed_generation(document)) is not None:
+        if (refusal := self._echoed_generation(document, status)) is not None:
             return CouldNotAsk(refusal)
         if status != 200:
             return self._classify(status, document)
@@ -442,7 +448,7 @@ class VerifiedConnection:
     def read_whoami(self) -> Result[WhoAmI]:
         """What the daemon says this connection is."""
         status, document = self._request("GET", WHOAMI_TARGET)
-        if (refusal := self._echoed_generation(document)) is not None:
+        if (refusal := self._echoed_generation(document, status)) is not None:
             return CouldNotAsk(refusal)
         if status != 200:
             return self._classify(status, document)
@@ -460,7 +466,7 @@ class VerifiedConnection:
         if delegation is not None:
             document["delegation"] = delegation.to_document()
         status, answer = self._request("POST", DECISIONS_TARGET, document)
-        if (refusal := self._echoed_generation(answer)) is not None:
+        if (refusal := self._echoed_generation(answer, status)) is not None:
             return CouldNotAsk(refusal)
         if status == 200:
             # Article 1: the same reading as `read_status` and `read_whoami`,
@@ -609,7 +615,7 @@ class VerifiedConnection:
         """The one front guard of the four document operations: the two decision reads
         and the two approval operations. The status, whoami and ask paths, and the
         evidence reads, keep checks of their own (a later change folds them here)."""
-        if (refusal := self._echoed_generation(document)) is not None:
+        if (refusal := self._echoed_generation(document, status)) is not None:
             return CouldNotAsk(refusal)
         if status != 200:
             return self._classify(status, document)
@@ -630,7 +636,7 @@ class VerifiedConnection:
     def _evidence_read(self, target: str) -> Result[Mapping[str, object]]:
         status, document = self._request("GET", target)
         if status != 200:
-            if (refusal := self._echoed_generation(document)) is not None:
+            if (refusal := self._echoed_generation(document, status)) is not None:
                 return CouldNotAsk(refusal)
             return self._classify(status, document)
         if not isinstance(document, Mapping):

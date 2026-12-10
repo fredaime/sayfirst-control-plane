@@ -38,6 +38,7 @@ from sayfirst_contract.decisions import Decision, DecisionAsk
 from sayfirst_contract.generation import (
     CONTRACT_GENERATION,
     SUPPORTED_GENERATIONS,
+    UNREAD_REQUEST_GENERATION,
     NegotiatedClient,
 )
 from sayfirst_contract.golden import Scenario
@@ -228,10 +229,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_problem(self, problem: Problem, status: int | None = None) -> None:
-        self._send(
-            status or _status_for(problem),
-            problem.to_document(self.generation or CONTRACT_GENERATION),
-        )
+        # In the request's generation once it is read; before that, in the
+        # oldest generation served, as a daemon answers (article 13).
+        document = problem.to_document()
+        document["contract_generation"] = self.generation or UNREAD_REQUEST_GENERATION
+        self._send(status or _status_for(problem), document)
 
     def _send_result(self, result: Result[Any]) -> None:
         if isinstance(result, Answered):

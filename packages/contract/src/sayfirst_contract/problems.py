@@ -171,6 +171,37 @@ def problem_retryable(code: ProblemCode) -> bool | None:
     return cast(bool | None, entry["retryable"])
 
 
+ADMISSION_REFUSALS: Final[frozenset[ProblemCode]] = frozenset(
+    {
+        ProblemCode.PEER_NOT_ADMITTED,
+        ProblemCode.PEER_UID_UNMAPPED,
+        ProblemCode.PEER_CREDENTIAL_UNAVAILABLE,
+        ProblemCode.PRINCIPAL_GROUPS_UNAVAILABLE,
+    }
+)
+"""The refusals a server gives a connection before it reads the request.
+
+A daemon that serves several generations has read no generation when it
+refuses a peer it does not admit, and it never reads the body of such a peer,
+so it stamps the refusal with the oldest generation it serves: a client of
+that generation reads it exactly as it always has. A client of a later
+generation accepts one of these codes stamped with any generation it knows
+and reports it with its own reason; every other answer must still echo the
+generation the client asked in (article 13)."""
+
+
+def is_admission_refusal(problem: Problem, generation: object) -> bool:
+    """Whether `problem` is an admission refusal stamped with a known generation."""
+    from .generation import SUPPORTED_GENERATIONS
+
+    return (
+        problem.code in ADMISSION_REFUSALS
+        and isinstance(generation, int)
+        and not isinstance(generation, bool)
+        and generation in SUPPORTED_GENERATIONS
+    )
+
+
 def printable_member(name: str) -> str:
     """A request member's name as a refusal may repeat it to the caller.
 

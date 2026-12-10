@@ -70,8 +70,8 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   `digests.json`, whose digest the distribution pins and the build checks.
   `domain_schema`, `load_scenarios` and the kit's validators take the
   generation to read.
-- **Generation 2 bounds text a caller chooses.** On the two request schemas
-  only: `correlation` is visible ASCII (`^[!-~]*$`); `reason` refuses every
+- **Generation 2 bounds text a caller chooses**, on the two request schemas
+  and on the delegation schema they share: `correlation` is visible ASCII (`^[!-~]*$`); `reason` refuses every
   control character (C0 with tab, carriage return and line feed, DEL and C1),
   U+2028 and U+2029, U+061C, U+200E and U+200F, U+202A to U+202E, U+2066 to
   U+2069 and lone surrogates — U+200C and U+200D stay accepted; a declared
@@ -79,9 +79,13 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   `status` is at most 64 bytes. A refusal is `request_malformed`, names the
   member and does not repeat the value, and nothing is written. The patterns
   are published as `\u` escapes; no published artefact carries such a
-  character raw. No reader is tightened: a record, an entry, a page or a
-  bundle written with these characters stays readable in both generations
-  and verifies offline as before.
+  character raw. No reader of a record is tightened: a decision, an entry, a
+  page or a bundle written with these characters stays readable in both
+  generations and verifies offline as before. One answer is: the delegation
+  schema is also the `delegation` member of `whoami-result`, so a reader of
+  generation 2 refuses there what a request may not carry. This daemon
+  answers `delegation: null` on every `whoami`, so no answer it gives is
+  refused by it.
 - **A request of generation 1 is accepted as it was, these characters
   included, and recorded as generation 1.** So the daemon does not refuse
   them from a client that declares generation 1, and it will not until
@@ -101,6 +105,18 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   declare no generation and answer in generation 2, so `sayfirstd status`
   and `whoami` of 0.3.3 cannot read a daemon of this release. A generation
   neither 2 nor 1 is `generation_unsupported` (409), as before.
+- **A refusal given before the request's generation is read is in the oldest
+  generation served**, generation 1 for as long as it is served: the
+  refusals of a peer that is not admitted (`peer_not_admitted`,
+  `peer_uid_unmapped`, `peer_credential_unavailable`, and
+  `principal_groups_unavailable` where it is given before reading), whose
+  body is never read, and the refusals of a request that declares no
+  generation this daemon speaks or names no operation. A client of 0.3.3 is
+  told what a daemon of 0.3.3 told it, by the same code and the same
+  message. The clients of this release accept those four admission refusals
+  under any generation they know and report them by their own reason
+  (`ADMISSION_REFUSALS`); any other answer that echoes another generation
+  than the one asked in is still `generation_unsupported`.
 - The scenario set of generation 2 adds `correlation_refused`. The daemon
   and the fake replay the set of each generation they serve, the client
   speaking that set's generation; `SocketClient` takes the generation to

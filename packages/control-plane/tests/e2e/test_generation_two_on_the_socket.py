@@ -18,7 +18,9 @@ import time
 from datetime import UTC, datetime
 
 import pytest
+from composed_daemon import policy_document
 from sayfirst_contract.decisions import DecisionAsk
+from sayfirst_contract.generation import UNREAD_REQUEST_GENERATION
 from sayfirst_control_plane.adapters.api.decision_routes import _SignalWriter
 from sayfirst_control_plane.application.decisions import DecisionProblem
 from sayfirst_control_plane.application.grants import GrantEndReason, GrantSignal, SignalKind
@@ -482,3 +484,84 @@ def test_the_daemon_checker_refuses_every_vector_in_generation_two(vector: str) 
         complaint = refused_by({"contract_generation": 2, **document}, schema, 2)
         assert complaint is not None, (vector, schema)
         assert MARK not in complaint
+
+
+# -- the route itself, end to end -------------------------------------------------
+
+
+@pytest.mark.parametrize("generation", [1, 2])
+def test_the_grant_signal_on_the_route_speaks_the_generation_of_the_ask(  # type: ignore[no-untyped-def]
+    composed, generation: int
+) -> None:
+    """The writer the route builds for a stream carries the ask's generation to its signals."""
+    session = composed(rules=[("allow", "example.effect")])
+    boundary = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    boundary.settimeout(20)
+    boundary.connect(session.daemon.settings.socket_path)
+    body = json.dumps(_ask(generation))
+    boundary.sendall(
+        (
+            "POST /decisions HTTP/1.1\r\nHost: sayfirst\r\nAccept: text/event-stream\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n{body}"
+        ).encode()
+    )
+    try:
+        frames = b""
+        while b"event: decision" not in frames or not frames.endswith(b"\n\n"):
+            chunk = boundary.recv(65536)
+            assert chunk, frames
+            frames += chunk
+        decision = json.loads(frames.split(b"event: decision\ndata: ", 1)[1].split(b"\n\n", 1)[0])
+        assert decision["contract_generation"] == generation
+        assert decision["grant"] is not None
+        grants = session.services.decisions.grants
+        deadline = time.monotonic() + 5.0
+        while grants.connection_count != 1 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert grants.connection_count == 1
+        session.policy_path.write_text(
+            policy_document([("deny", "example.effect")], reason="withdrawn"), encoding="utf-8"
+        )
+        ended = frames
+        while b"event: grant_ended" not in ended:
+            chunk = boundary.recv(65536)
+            assert chunk, ended
+            ended += chunk
+    finally:
+        boundary.close()
+    signal = json.loads(ended.split(b"event: grant_ended\ndata: ", 1)[1].split(b"\n\n")[0])
+    assert signal["contract_generation"] == generation
+    assert document_is_valid(signal, "grant-signal", generation)
+
+
+def test_the_generation_of_one_request_is_not_the_next_ones(composed) -> None:  # type: ignore[no-untyped-def]
+    """Two requests on one connection: a refusal given before the second declares a
+    generation is in the oldest served, never in the generation of the first."""
+    session = composed(rules=RULES)
+    connection = session.connect()
+    try:
+        status, policy = session.request(
+            "GET", "/policy/status?contract_generation=2", connection=connection
+        )
+        assert (status, policy["contract_generation"]) == (200, 2), policy
+        status, problem = session.request("GET", "/policy/status", connection=connection)
+        assert (status, problem["code"]) == (400, "generation_missing"), problem
+        assert problem["contract_generation"] == UNREAD_REQUEST_GENERATION == 1
+        status, problem = session.request(
+            "POST", "/decisions", {"capability": "example.effect"}, connection=connection
+        )
+        assert (status, problem["code"]) == (400, "generation_missing"), problem
+        assert problem["contract_generation"] == 1
+    finally:
+        connection.close()
+
+
+def test_a_question_in_an_unpublished_generation_is_refused_clearly() -> None:
+    principal = Principal("user", os.geteuid(), "alice", (os.getegid(),), ("alice",))
+    ask = DecisionAsk("example.effect", "local")
+    for generation in (0, 3):
+        with pytest.raises(ValueError, match="not one this distribution serves"):
+            DecisionQuestion(ask, principal, generation)
+    for wrong in (True, "2", 2.0, None):
+        with pytest.raises(TypeError, match="is an integer"):
+            DecisionQuestion(ask, principal, wrong)  # type: ignore[arg-type]

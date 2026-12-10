@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from sayfirst_contract.decisions import DecisionAsk, Outcome, Reason
-from sayfirst_contract.generation import CONTRACT_GENERATION
+from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
 
 from .foreign import core_owned
 
@@ -127,6 +127,16 @@ class DecisionQuestion:
     ask: DecisionAsk
     principal: Principal
     generation: int = CONTRACT_GENERATION
+
+    def __post_init__(self) -> None:
+        generation = self.generation
+        if isinstance(generation, bool) or not isinstance(generation, int):
+            raise TypeError(f"a contract generation is an integer, not {generation!r}")
+        if generation not in SUPPORTED_GENERATIONS:
+            raise ValueError(
+                f"contract generation {generation} is not one this distribution serves "
+                f"({', '.join(str(item) for item in SUPPORTED_GENERATIONS)})"
+            )
 
 
 @dataclass(frozen=True)

@@ -24,6 +24,7 @@ from ...policy import PolicyStatus
 from ...problems import (
     Problem,
     ProblemCode,
+    is_admission_refusal,
     problem_class_of,
     problem_retryable,
     read_problem,
@@ -390,8 +391,14 @@ class SocketClient:
             # this client's own complaint about the generation it echoed
             # (article 13). Precedence, not a class: which result it is comes
             # from the column below like every other published code.
+            # An admission refusal is given before the far end read which
+            # generation this request speaks, so it is stamped with the oldest
+            # one it serves; it stands, with its own reason, under any
+            # generation this distribution knows. Any other refusal still has
+            # to echo the generation asked in.
             if (
                 problem.code is not ProblemCode.GENERATION_UNSUPPORTED
+                and not is_admission_refusal(problem, generation)
                 and generation != self.generation
             ):
                 return _client_problem(

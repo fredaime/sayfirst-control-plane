@@ -29,7 +29,11 @@ from sayfirst_contract.binding.http_unix_socket.routes import (
     selects_stream,
 )
 from sayfirst_contract.decisions import DecisionAsk
-from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
+from sayfirst_contract.generation import (
+    CONTRACT_GENERATION,
+    SUPPORTED_GENERATIONS,
+    UNREAD_REQUEST_GENERATION,
+)
 from sayfirst_contract.problems import (
     Problem,
     ProblemCode,
@@ -449,9 +453,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         """The generation the request being answered declared, once it is one served.
 
         Every answer to that request is in that generation, refusals included
-        (article 13). Until the request has declared one this server speaks —
-        and for the two reads that declare none — answers are in the
-        generation this distribution pins."""
+        (article 13). A refusal given before the request has declared one this
+        server speaks is in the oldest generation served; the two reads that
+        declare none answer in the generation this distribution pins."""
         self.timeout = connection_timeout(
             None if identity is None else identity.status, server.daemon.settings
         )
@@ -512,7 +516,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.answered = True
 
     def _send_problem(self, code: str, message: str) -> None:
-        generation = self._request_generation or CONTRACT_GENERATION
+        # A refusal given before the request's generation was read — an
+        # admission refusal above all, whose body is never read — is in the
+        # oldest generation served, so a client of that generation reads it
+        # as it always has (`UNREAD_REQUEST_GENERATION`).
+        generation = self._request_generation or UNREAD_REQUEST_GENERATION
         self._send(
             _STATUS_BY_CODE.get(code, 500),
             _problem(code, message, generation).to_document(generation),

@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from functools import cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from types import MappingProxyType
@@ -78,11 +79,14 @@ def _root() -> Traversable:
     return files(__package__).joinpath(_CONTRACTS)
 
 
+@cache
 def current_generation() -> int:
     """The generation of the current tree, read from its published marker.
 
     Read here rather than imported from `generation`, which reads its marker
-    through this module.
+    through this module. Read once: the marker is a file of the installed
+    distribution and does not change while a process runs, and this is asked
+    on every read of a schema.
     """
     document = json.loads(_root().joinpath("domain", "generation.json").read_text("utf-8"))
     value = document["contract_generation"]
