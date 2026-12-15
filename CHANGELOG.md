@@ -178,10 +178,16 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   and for a refusal given before it, so both answer in the same generation;
   one too long to be an integer is `generation_unreadable` on a read and
   `operation_unknown` on an unknown operation, as before, and a connection
-  that already carried an answer is still answered after a defect. Both clients read an answer given
-  before their request was written whole (a body past the bound, refused
-  without being read) instead of reporting the cut write as `unreachable`.
-  A `SUDO_UID` that is not ASCII digits is no uid, instead of a traceback.
+  that already carried an answer is still answered after a defect.
+- **A client reads what it can and no more.** Both clients read a refusal
+  given before their request was written whole (a body past the bound,
+  refused without being read) instead of reporting the cut write as
+  `unreachable`; a success left behind such a write is not read, and stays
+  `unreachable`. An answer holding an integer longer than the 4 300 digits
+  Python converts is `answer_unreadable` on every path, the boundary's held
+  ask included, and a generation of thousands of digits is named in a
+  bounded message. A `SUDO_UID` that is not at most ten ASCII digits is no
+  uid, instead of a traceback.
 - The scenario set of generation 2 adds `correlation_refused`,
   `delegation_refused` and `reason_refused`. The daemon
   and the fake replay the set of each generation they serve, the client

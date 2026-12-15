@@ -39,7 +39,7 @@ from ...transport.peer import (
     PeerIdentityUnsupported,
     select_peer_identity,
 )
-from ...values import printable_excerpt
+from ...values import printable_excerpt, printable_text
 from ...whoami import WhoAmI
 from .routes import DOCUMENT_MEDIA_TYPE, STREAM_MEDIA_TYPE
 
@@ -406,8 +406,8 @@ class SocketClient:
             if not is_admission_refusal(problem, generation) and generation != self.generation:
                 return _client_problem(
                     ProblemCode.GENERATION_UNSUPPORTED,
-                    f"response echoed contract generation {generation!r}, expected "
-                    f"{self.generation}{carried_problem(payload)}",
+                    f"response echoed contract generation {printable_excerpt(generation)}, "
+                    f"expected {self.generation}{carried_problem(payload)}",
                     generation=generation,
                 )
             problem = far_end_generation_refusal(problem)
@@ -420,7 +420,8 @@ class SocketClient:
         if not accept_server_generation and generation != self.generation:
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response echoed contract generation {generation!r}, expected {self.generation}",
+                f"response echoed contract generation {printable_excerpt(generation)}, "
+                f"expected {self.generation}",
                 generation=generation,
             )
         try:
@@ -520,12 +521,14 @@ class SocketClient:
             )
         except (
             http.client.HTTPException,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
+            # `json.JSONDecodeError` and `UnicodeDecodeError` are both, and so
+            # is the refusal to convert an integer past 4 300 digits: an answer
+            # this client cannot read, never an exception out of the boundary.
+            ValueError,
             RecursionError,
         ) as exc:
             connection.close()
-            return _client_problem(ProblemCode.ANSWER_UNREADABLE, str(exc)), None
+            return _client_problem(ProblemCode.ANSWER_UNREADABLE, printable_text(str(exc))), None
         if not isinstance(frame, dict):
             connection.close()
             return (

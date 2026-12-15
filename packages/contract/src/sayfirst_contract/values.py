@@ -48,7 +48,13 @@ def printable_excerpt(value: object, limit: int = EXCERPT_LIMIT) -> str:
     chose reaches a reader's terminal; cut at `limit` characters, so no answer
     can make a message as long as itself.
     """
-    shown = ascii(value)
+    try:
+        shown = ascii(value)
+    except ValueError:
+        # An integer past the digits Python converts to text has no spelling
+        # to repeat; its size is what a reader can be told.
+        bits = value.bit_length() if isinstance(value, int) else 0
+        return f"<an integer of {bits} bits>"
     if len(shown) <= limit:
         return shown
     return f"{shown[:limit]}... ({len(shown)} characters)"

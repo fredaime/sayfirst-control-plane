@@ -25,7 +25,7 @@ from sayfirst_contract.binding.http_unix_socket.client import SocketClient
 from sayfirst_contract.client import CouldNotAsk
 from sayfirst_contract.decisions import DecisionAsk
 from sayfirst_contract.problems import ProblemCode
-from sayfirst_contract.transport.socket_client import SocketProfile, connect
+from sayfirst_contract.transport.socket_client import SocketClientProblem, SocketProfile, connect
 
 #: What a daemon of this release answers a body past its bound, before reading it.
 REFUSAL = {
@@ -38,8 +38,27 @@ REFUSAL = {
 LONG = "a" * 4_000_000
 
 
+#: An allow given without reading the question: no daemon decides an ask it
+#: has not read, so whatever wrote this is not one to act on.
+ALLOW = {
+    "contract_generation": 2,
+    "authority": "authoritative",
+    "decision_ref": "decision-1",
+    "scope": "local",
+    "capability": "example.effect",
+    "outcome": "allow",
+    "reason": "policy_allows",
+    "policy_version": None,
+    "approval_ref": None,
+    "decided_at": "2026-09-04T00:00:00+00:00",
+    "correlation": None,
+}
+
+
 @contextmanager
-def _answering_before_reading(path: Path) -> Iterator[None]:
+def _answering_before_reading(
+    path: Path, answer: dict[str, object] = REFUSAL, status: bytes = b"400 Bad Request"
+) -> Iterator[None]:
     """A peer that reads a request's head, answers, and hangs up without the body."""
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     listener.bind(str(path))
@@ -61,9 +80,9 @@ def _answering_before_reading(path: Path) -> Iterator[None]:
                     head += chunk
                 if b"\r\n\r\n" not in head:
                     continue  # a connection closed before it asked anything
-                body = json.dumps(REFUSAL).encode()
+                body = json.dumps(answer).encode()
                 peer.sendall(
-                    b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+                    b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\n"
                     b"Connection: close\r\nContent-Length: "
                     + str(len(body)).encode()
                     + b"\r\n\r\n"
@@ -113,3 +132,25 @@ def test_the_binding_client_reads_an_answer_given_before_its_body_was_read(tmp_p
             held, channel = client.hold_decision(DecisionAsk("example.effect", correlation=LONG))
             assert channel is None
             _assert_the_refusal_was_read(held)
+
+
+def test_an_allow_left_behind_a_cut_write_is_not_acted_on(tmp_path: Path) -> None:
+    """Only a refusal is read this way: an answer to a question never received whole is none."""
+    address = tmp_path / "d.sock"
+    profile = SocketProfile(str(address), mode="system", daemon_user="daemon")
+    ask = DecisionAsk("example.effect", correlation=LONG)
+    with (
+        _answering_before_reading(address, ALLOW, b"200 OK"),
+        closing(connect(profile, account_uid=lambda _: os.geteuid())) as transport,
+    ):
+        client = SocketClient(address, expected_uid=os.geteuid())
+        held, channel = client.hold_decision(ask)
+        assert channel is None
+        results = [client.ask_decision(ask), held]
+        try:
+            results.append(transport.ask_decision(ask))
+        except SocketClientProblem as raised:
+            results.append(CouldNotAsk(raised.problem))
+    for result in results:
+        assert isinstance(result, CouldNotAsk), result
+        assert result.problem.code is ProblemCode.UNREACHABLE, result

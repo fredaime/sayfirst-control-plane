@@ -256,7 +256,13 @@ def declared_delegation(environ: Mapping[str, str] | None = None) -> Delegation 
         return None
     # ASCII digits only: `isdigit` also accepts superscripts, which `int`
     # refuses, and other scripts' digits, which no privilege tool writes.
-    uid = int(raw_uid) if raw_uid and raw_uid.isascii() and raw_uid.isdigit() else None
+    # At most ten of them: no account's uid is longer (2**32 has ten digits),
+    # and `int` refuses past 4 300 rather than read one.
+    uid = (
+        int(raw_uid)
+        if raw_uid and len(raw_uid) <= 10 and raw_uid.isascii() and raw_uid.isdigit()
+        else None
+    )
     return Delegation.declared(
         [{"kind": "user", "name": name or None, "uid": uid, "via": "privilege_tool"}]
     )
@@ -334,7 +340,7 @@ class VerifiedConnection:
             return _problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
                 f"this connection was opened on contract generation "
-                f"{self.negotiated_generation} and the answer echoes {echoed}"
+                f"{self.negotiated_generation} and the answer echoes {printable_excerpt(echoed)}"
                 f"{carried_problem(document) if status != 200 else ''}",
                 generation=echoed,
             )

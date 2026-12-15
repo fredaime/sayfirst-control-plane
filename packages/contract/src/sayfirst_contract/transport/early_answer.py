@@ -8,6 +8,11 @@ the answer it was given is already on its side of the socket. Reporting the
 failed write would say no daemon answered (« unreachable »), when one did
 (article 2). So a write cut short is followed by a read of whatever answer was
 left behind, and only when there is none does the write's failure stand.
+
+Only a refusal is read this way. A far end that answers `200` to a question it
+did not receive whole (or any other success) answered no question at all, and an `allow` read off it
+would run an effect nobody decided (article 1): that write's failure stands,
+« unreachable », whatever was left behind.
 """
 
 from __future__ import annotations
@@ -42,6 +47,10 @@ def send(
 
 def _left_behind(connection: http.client.HTTPConnection) -> http.client.HTTPResponse | None:
     try:
-        return connection.getresponse()
+        response = connection.getresponse()
     except (OSError, http.client.HTTPException):
         return None
+    if 200 <= response.status < 300:
+        response.close()
+        return None
+    return response

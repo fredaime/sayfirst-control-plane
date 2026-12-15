@@ -114,12 +114,13 @@ def negotiate_generation(supported: tuple[int, ...], requested: int) -> Problem 
     luck (article 13 — one contract, both sides).
     """
     from .problems import Problem, ProblemCode, problem_retryable
+    from .values import printable_excerpt
 
     if requested in supported:
         return None
     return Problem(
         ProblemCode.GENERATION_UNSUPPORTED,
-        f"contract generation {requested} is not supported",
+        f"contract generation {printable_excerpt(requested)} is not supported",
         problem_retryable(ProblemCode.GENERATION_UNSUPPORTED),
         requested,
     )
