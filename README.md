@@ -229,8 +229,9 @@ client is a repository of its own (see Architecture).
 
 Inside this repository:
 
-- **`packages/contract`** — generation 1 of the transport-neutral domain
-  contract and its generated HTTP-over-Unix-socket binding, no runtime
+- **`packages/contract`** — generation 2 of the transport-neutral domain
+  contract and its generated HTTP-over-Unix-socket binding, with generation
+  1 kept byte for byte as a frozen tree while it is served; no runtime
   dependencies. It carries the offline verifier, which is why a third party
   needs nothing else.
 - **`packages/control-plane`** — the host-scoped server core: `domain`,

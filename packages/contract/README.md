@@ -1,8 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # `sayfirst` contract
 
-This distribution publishes generation 1 of the transport-neutral domain
-contract and its generated HTTP-over-Unix-socket binding. It has no runtime
+This distribution publishes generation 2 of the transport-neutral domain
+contract and its generated HTTP-over-Unix-socket binding, and keeps
+generation 1, deprecated, as the frozen tree it was published as
+(`_contracts/generations/1/`). It has no runtime
 dependencies. The scriptable fake is available only through the `stub` extra.
 
 ## Scenarios
