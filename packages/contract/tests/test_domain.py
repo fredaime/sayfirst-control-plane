@@ -168,3 +168,40 @@ def test_a_wait_no_document_names_a_person_on_reads_and_renders_none() -> None:
 
     assert approval.person is None
     assert "person" not in approval.to_document()
+
+
+def test_the_reader_reads_what_the_wait_is_about() -> None:
+    """Article 12: the requester, the digest and the rule are read, not left for a caller to dig."""
+    digest = "sha256:" + "a" * 64
+    document = _approval_document(
+        state="pending",
+        resolved_at=None,
+        principal={"kind": "user", "uid": 1000, "name": "build"},
+        arguments_digest=digest,
+        rule_id="review-wait",
+    )
+
+    approval = Approval.from_document(document)
+
+    assert approval.principal is not None
+    assert (approval.principal.kind, approval.principal.uid, approval.principal.name) == (
+        "user",
+        1000,
+        "build",
+    )
+    assert approval.arguments_digest == digest
+    assert approval.rule_id == "review-wait"
+    assert approval.extra == {}
+    assert approval.to_document() == document
+
+
+def test_a_document_without_them_reads_none_and_a_null_digest_is_kept_as_sent() -> None:
+    """Article 2: a reader invents no requester, and keeps the null that says « none pinned »."""
+    older = Approval.from_document(_approval_document())
+    assert (older.principal, older.arguments_digest, older.rule_id) == (None, None, None)
+    for member in ("principal", "arguments_digest", "rule_id"):
+        assert member not in older.to_document()
+
+    unpinned = Approval.from_document(_approval_document(arguments_digest=None))
+    assert unpinned.arguments_digest is None
+    assert unpinned.to_document()["arguments_digest"] is None

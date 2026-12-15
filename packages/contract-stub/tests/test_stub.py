@@ -13,6 +13,7 @@ from sayfirst_contract.golden import Expect, load_scenarios
 from sayfirst_contract.problems import ProblemCode, problem_class
 from sayfirst_contract.replay import Side, Verdict, replay
 from sayfirst_contract_stub.stub import _PAGE_BOUND, Stub, StubHarness
+from sayfirst_testing.schemas import validate_document
 
 
 def test_the_stub_answers_only_outcomes_of_this_generation() -> None:
@@ -402,3 +403,38 @@ def test_a_resumed_decision_does_not_reopen_the_approval_it_acted_on() -> None:
             reopened = stub.read_approval("local", reference)
             assert isinstance(reopened, Answered), reopened
             assert reopened.value.state is ApprovalState.APPROVED, reopened.value
+
+
+def test_the_wait_names_what_the_suspended_decision_records() -> None:
+    """Article 12: the fake's wait names its requester, digest and rule, as the daemon's does."""
+    stub = Stub("review_approve")
+    ask = load_scenarios()["review_approve"].ask
+    decision = stub.ask_decision(ask)
+    assert isinstance(decision, Answered)
+    read = stub.read_approval("local", decision.value.approval_ref)  # type: ignore[arg-type]
+    assert isinstance(read, Answered)
+    document = read.value.to_document()
+
+    validate_document(document, "approval-result")
+    for member in ("principal", "arguments_digest", "rule_id"):
+        assert document[member] == decision.value.extra[member], member
+
+
+def test_an_approval_answers_no_ask_about_other_arguments() -> None:
+    """Article 12: one act authorises the effect it named, not another on the same capability."""
+    stub = Stub("review_approve")
+    ask = replace(load_scenarios()["review_approve"].ask, arguments_digest="sha256:" + "1" * 64)
+    decision = stub.ask_decision(ask)
+    assert isinstance(decision, Answered)
+    resolution = ApprovalResolution(
+        "local",
+        decision.value.approval_ref,  # type: ignore[arg-type]
+        Resolution.APPROVE,
+    )
+    assert isinstance(stub.resolve_approval(resolution), Answered)
+
+    other = stub.ask_decision(replace(ask, arguments_digest="sha256:" + "2" * 64))
+
+    assert isinstance(other, Answered)
+    assert other.value.outcome.value == "suspend"
+    assert other.value.approval_ref != decision.value.approval_ref

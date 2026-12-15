@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
+from .status import Principal
 from .values import Unknown, read_enum
 
 if TYPE_CHECKING:
@@ -71,6 +72,18 @@ class Approval:
     #: and inserting one in the middle of it would move every argument after it
     #: without a word from the reader.
     person: str | None = None
+    #: What the wait is about, as the suspended decision records it: who asked
+    #: (the decision record's own `principal` shape), the digest of the
+    #: arguments it asked about, and the rule that suspended it. Additive
+    #: within generation 1 (article 13) and last for the reason `person` is:
+    #: a server that does not send one leaves it `None`, and so does a member
+    #: that is not the shape the contract publishes for it — a reader invents
+    #: no requester it was not told about (article 2). `arguments_digest` is
+    #: also `None` where the ask pinned no digest, and the `null` the server
+    #: sent for that is then kept in `extra`, so the document still says which.
+    principal: Principal | None = None
+    arguments_digest: str | None = None
+    rule_id: str | None = None
 
     @classmethod
     def from_document(cls, document: Mapping[str, object]) -> Self:
@@ -87,6 +100,22 @@ class Approval:
             "resolved_at",
             "resolution_reason",
             "person",
+        }
+        principal = _requester(document.get("principal"))
+        arguments_digest = _text(document.get("arguments_digest"))
+        rule_id = _text(document.get("rule_id"))
+        # Each of the three is read only where it is the shape the contract
+        # publishes for it; otherwise it stays in `extra` exactly as it came —
+        # a `null` digest included, which says the ask pinned none and which a
+        # typed `None` could not tell apart from a server that sent nothing.
+        read = {
+            name
+            for name, value in (
+                ("principal", principal),
+                ("arguments_digest", arguments_digest),
+                ("rule_id", rule_id),
+            )
+            if value is not None
         }
         return cls(
             approval_ref=str(document["approval_ref"]),
@@ -105,8 +134,11 @@ class Approval:
                 else None
             ),
             contract_generation=int(document["contract_generation"]),
-            extra={key: value for key, value in document.items() if key not in defined},
+            extra={key: value for key, value in document.items() if key not in defined | read},
             person=document["person"] if isinstance(document.get("person"), str) else None,
+            principal=principal,
+            arguments_digest=arguments_digest,
+            rule_id=rule_id,
         )
 
     def to_document(self) -> dict[str, object]:
@@ -125,8 +157,34 @@ class Approval:
         }
         if self.person is not None:
             document["person"] = self.person
+        if self.principal is not None:
+            document["principal"] = {
+                "kind": self.principal.kind,
+                "uid": self.principal.uid,
+                "name": self.principal.name,
+            }
+        if self.arguments_digest is not None:
+            document["arguments_digest"] = self.arguments_digest
+        if self.rule_id is not None:
+            document["rule_id"] = self.rule_id
         document.update(self.extra)
         return document
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _requester(value: object) -> Principal | None:
+    """The suspended decision's principal, where the document carries one of its published shape."""
+    if not isinstance(value, Mapping):
+        return None
+    kind, uid, name = value.get("kind"), value.get("uid"), value.get("name")
+    if not isinstance(kind, str) or not isinstance(name, str):
+        return None
+    if isinstance(uid, bool) or not isinstance(uid, int):
+        return None
+    return Principal(kind=kind, uid=uid, name=name)
 
 
 def wait_until_resolved(

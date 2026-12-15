@@ -18,7 +18,13 @@ from sayfirst_contract.grants import Grant as PublishedGrant
 from sayfirst_contract.grants import GrantConditions as PublishedGrantConditions
 from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
 
-from ..domain.approval import Approval, ApprovalState, Question
+from ..domain.approval import (
+    NO_ARGUMENTS_DIGEST,
+    Approval,
+    ApprovalState,
+    Question,
+    Requester,
+)
 from ..domain.evidence_chain import EVALUATION_RECIPE
 from ..domain.foreign import core_owned, core_owned_input, core_owned_instant
 from ..domain.grant import Grant, mint_grant
@@ -76,8 +82,10 @@ _ASK_SCHEMA = "decision-ask-request"
 #: answers. A question with an empty member would match whatever it is compared
 #: against, and every member of a `Question` must be there; an absent digest is
 #: one question, so the absence is written as a value no digest can take — the
-#: published grammar is `sha256:` and sixty-four hexadecimal characters.
-_NO_DIGEST = "-"
+#: published grammar is `sha256:` and sixty-four hexadecimal characters. The
+#: record owns the spelling, because it is the record that renders the absence
+#: back to a reader as one.
+_NO_DIGEST = NO_ARGUMENTS_DIGEST
 
 
 def _instant(value: datetime) -> str:
@@ -831,6 +839,17 @@ class DecisionService:
             question=asked,
             requested_at=now,
             deadline=now + timedelta(seconds=rule.review_deadline_seconds),
+            # What the suspended decision records about who asked and which
+            # rule suspended it, from the same connection and the same verdict
+            # (`ask` builds the record's `principal` and `rule_id` from these
+            # very fields), so a person reading the wait reads the effect it is
+            # about and not only its capability (article 12).
+            requester=Requester(
+                kind=question.principal.kind,
+                uid=question.principal.uid,
+                name=question.principal.user_name,
+            ),
+            rule_id=rule.rule_id,
         )
         contention = _HELD_EXECUTION
         for attempt in range(_CLAIM_TRIES):

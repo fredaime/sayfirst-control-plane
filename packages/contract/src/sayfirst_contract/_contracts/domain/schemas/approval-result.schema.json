@@ -8,6 +8,14 @@
       "minLength": 1,
       "type": "string"
     },
+    "arguments_digest": {
+      "description": "The arguments digest of the suspended decision, as that decision records it: null where the ask pinned none. Absent where the server holds none.",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "authority": {
       "const": "authoritative"
     },
@@ -36,6 +44,30 @@
       "minLength": 1,
       "type": "string"
     },
+    "principal": {
+      "additionalProperties": true,
+      "description": "Who asked: the principal of the suspended decision, as that decision records it. Absent where the server holds none.",
+      "properties": {
+        "kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "uid": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "uid",
+        "name"
+      ],
+      "type": "object"
+    },
     "requested_at": {
       "format": "date-time",
       "type": "string"
@@ -49,6 +81,13 @@
     },
     "resolved_at": {
       "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "rule_id": {
+      "description": "The rule that suspended the decision, as that decision records it. Absent where the server holds none.",
       "type": [
         "string",
         "null"

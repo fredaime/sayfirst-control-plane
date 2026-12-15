@@ -267,6 +267,9 @@ class Stub:
             # `ApprovalStore.open` — and it reaches that store only where
             # nothing still answered the question.
             assert approval_ref is not None, "a suspension names the wait it opened"
+            asked_by = decision.extra["principal"]
+            assert isinstance(asked_by, dict)
+            rule_id = decision.extra["rule_id"]
             approval = Approval(
                 approval_ref=approval_ref,
                 decision_ref=decision_ref,
@@ -278,7 +281,16 @@ class Stub:
                 resolved_at=None,
                 resolution_reason=None,
                 contract_generation=CONTRACT_GENERATION,
-                extra={},
+                # The suspended decision's own `null`, where the ask pinned no
+                # digest: the published document says so rather than omit it.
+                extra={} if ask.arguments_digest is not None else {"arguments_digest": None},
+                # What the wait is about, as the suspended decision above records
+                # it — the daemon names the same three (article 12).
+                principal=Principal(
+                    kind=str(asked_by["kind"]), uid=int(asked_by["uid"]), name=str(asked_by["name"])
+                ),
+                arguments_digest=ask.arguments_digest,
+                rule_id=rule_id if isinstance(rule_id, str) else None,
             )
             self._approvals[(decision.scope, approval_ref)] = approval
             self._approval_records.append(approval)
@@ -298,15 +310,21 @@ class Stub:
         spent and one that ran out answer nothing, and the scenario's own
         outcome stands.
 
-        The question is the scope and the capability, which is all a scenario
-        varies: the real daemon matches four facts, two of which — the
-        principal's reference and the arguments digest — a fake serving one
-        scripted caller cannot vary and must not pretend to hold (article 2).
+        The question is the scope, the capability and the arguments digest:
+        the real daemon matches four facts, and the fourth — the principal's
+        reference — a fake serving one scripted caller cannot vary and must not
+        pretend to hold (article 2). The digest it does hold, since the wait
+        names it, and an approval of one set of arguments answering an ask
+        about another would be one act authorising an effect nobody read.
         """
         scope = ask.scope or "local"
         # Over a copy, because `_expire` writes back the record it ended.
         for approval in tuple(self._approvals.values()):
-            if (approval.scope, approval.capability) != (scope, ask.capability):
+            if (approval.scope, approval.capability, approval.arguments_digest) != (
+                scope,
+                ask.capability,
+                ask.arguments_digest,
+            ):
                 continue
             if (approval.scope, approval.approval_ref) in self._spent:
                 continue

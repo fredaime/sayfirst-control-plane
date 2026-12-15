@@ -38,6 +38,17 @@ that this file does not announce under its own release fails the packaging test.
   longer stalls the daemon. A sweep that fails on a held connection ends that
   grant and closes the connection. The starter policy of the quickstart and
   the control plane's README say so.
+- `principal`, `arguments_digest` and `rule_id` join the published
+  `approval-result`, additively within generation one and none of them
+  required: the document a read and a resolution answer now names who asked
+  (in the decision record's `principal` shape: kind, uid, name), the digest of
+  the arguments asked about (`null` where the ask pinned none) and the rule that
+  suspended the ask, each with the type the decision record publishes for it.
+  The daemon takes all three from the suspended decision it recorded, never
+  from the resolution request, which still defines no member that could name
+  them. The contract's reader exposes the three members, the binding and the
+  digests are regenerated, and the conformance fake names them too and matches
+  a re-ask on its arguments digest, as the daemon does.
 - The project has a landing page, `docs/site/index.html`, which
   `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with
   no script, nothing loaded from another site and no cookie, light or dark from

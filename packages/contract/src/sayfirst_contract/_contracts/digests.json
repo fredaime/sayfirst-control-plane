@@ -1,6 +1,6 @@
 {
   "artifacts": {
-    "binding/http-unix-socket/openapi.json": "9c8637e2c2ff3f354d9af6559cb21e061dd67dc048906c59585f6e3ec6e68e50",
+    "binding/http-unix-socket/openapi.json": "f8b457516022d358ab5570000379a2b72a73ab6c7288a247c3f66935643d481f",
     "domain/attributes.json": "9e0be273c3824f5f6a60dd39beb364e4a3690abff57ed4c400d8323ea466aa04",
     "domain/evidence-export-manifest-vectors.json": "8159d890a85d6ed2f35218fce257825c0a9cac6ab9a76f150069c395cf8cafde",
     "domain/evidence-preimage-v1.json": "04225c0589347eec77d4e1449aeef68dbe08fa3fe61be71be3b7ceb799db58e9",
@@ -10,7 +10,7 @@
     "domain/problem-codes.json": "95b4f03d8b02058ee13fb07d386f42cd109db6a58dfc700508a9eac5fb814c09",
     "domain/recipes/policy-evaluation-v1.md": "5fc907407de40a1d4ce3cbd0e117a982c836c8932878ef6335657b2a2c7228dd",
     "domain/schemas/approval-resolve-request.schema.json": "6068391398d1951f9443a19c33cf2d82d25c902e29cd232b006030e2a7e4ccd4",
-    "domain/schemas/approval-result.schema.json": "bea9a04ef7265c05be68b0fdf8eec998c2eb886bf9deb26c34cd7716c2c84e4f",
+    "domain/schemas/approval-result.schema.json": "3b1b81c8629250c9a13684a096ff0d8f99aebaa69f68780d3a64223c0c74719e",
     "domain/schemas/decision-ask-request.schema.json": "90dc6555ad2ddf7b70643d2763992fe2024b0ba4e5d16cbd389ac15516598e79",
     "domain/schemas/decision-record.schema.json": "e265610bbebe003162f6b0d93e22466c3427fd8d34c5c96930e9a9e01c742484",
     "domain/schemas/decision-result.schema.json": "e6390d366e70d640dffd22c77296061c210e756412e813d77592b03e23541a7c",

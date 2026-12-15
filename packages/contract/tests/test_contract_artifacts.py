@@ -498,3 +498,22 @@ def test_every_scenario_ask_sends_only_generation_one_request_members() -> None:
     assert len(scenarios) >= 8
     for name, scenario in scenarios.items():
         assert set(scenario["ask"]) <= sendable, name
+
+
+def test_the_approval_names_the_suspended_decision_in_the_decision_record_s_shapes() -> None:
+    """Article 13: one spelling of who asked, what about and which rule, whichever record is read.
+
+    The three members of `approval-result` that say what a wait is about are the
+    suspended decision's own, so their shapes are the decision record's, member
+    for member; only the description differs. A shape that drifted would let a
+    reader validate one record and misread the other. They are optional: a
+    reader of this generation is never refused a document that predates them.
+    """
+    approval = domain_schema("approval-result")
+    record = domain_schema("decision-record")
+    for member in ("principal", "arguments_digest", "rule_id"):
+        published = dict(approval["properties"][member])
+        assert "description" in published, member
+        published.pop("description")
+        assert published == record["properties"][member], member
+        assert member not in approval["required"], member
