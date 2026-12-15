@@ -221,7 +221,7 @@ wheels = [
 
 [[package]]
 name = "sayfirst-boundary"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/boundary" }
 dependencies = [
     { name = "sayfirst-contract" },
@@ -232,7 +232,7 @@ requires-dist = [{ name = "sayfirst-contract", editable = "packages/contract" }]
 
 [[package]]
 name = "sayfirst-conformance"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/conformance" }
 dependencies = [
     { name = "sayfirst-contract" },
@@ -243,7 +243,7 @@ requires-dist = [{ name = "sayfirst-contract", editable = "packages/contract" }]
 
 [[package]]
 name = "sayfirst-contract"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/contract" }
 
 [package.optional-dependencies]
@@ -257,7 +257,7 @@ provides-extras = ["stub"]
 
 [[package]]
 name = "sayfirst-contract-stub"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/contract-stub" }
 dependencies = [
     { name = "sayfirst-contract" },
@@ -268,7 +268,7 @@ requires-dist = [{ name = "sayfirst-contract", editable = "packages/contract" }]
 
 [[package]]
 name = "sayfirst-control-plane"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/control-plane" }
 dependencies = [
     { name = "sayfirst-contract" },
@@ -279,7 +279,7 @@ requires-dist = [{ name = "sayfirst-contract", editable = "packages/contract" }]
 
 [[package]]
 name = "sayfirst-daemon"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/daemon-name" }
 dependencies = [
     { name = "sayfirst-control-plane" },
@@ -290,7 +290,7 @@ requires-dist = [{ name = "sayfirst-control-plane", editable = "packages/control
 
 [[package]]
 name = "sayfirst-testing"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/testing" }
 dependencies = [
     { name = "pytest" },
@@ -339,7 +339,7 @@ dev = [
 
 [[package]]
 name = "sayfirstd"
-version = "0.3.3"
+version = "0.4.0"
 source = { editable = "packages/cli" }
 dependencies = [
     { name = "sayfirst-contract" },

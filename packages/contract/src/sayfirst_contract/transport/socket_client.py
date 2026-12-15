@@ -37,12 +37,17 @@ from ..policy import PolicyStatus
 from ..problems import (
     Problem,
     ProblemCode,
+    carried_problem,
+    far_end_generation_refusal,
+    is_admission_refusal,
     problem_class_of,
     problem_retryable,
     read_problem,
 )
 from ..status import Status
+from ..values import printable_excerpt
 from ..whoami import Delegation, WhoAmI
+from . import early_answer
 from .peer import PeerCredential, PeerIdentity, PeerIdentityUnsupported, select_peer_identity
 
 PER_USER: Final[str] = "per_user"
@@ -249,7 +254,15 @@ def declared_delegation(environ: Mapping[str, str] | None = None) -> Delegation 
     raw_uid = values.get("SUDO_UID")
     if not name and not raw_uid:
         return None
-    uid = int(raw_uid) if raw_uid and raw_uid.isdigit() else None
+    # ASCII digits only: `isdigit` also accepts superscripts, which `int`
+    # refuses, and other scripts' digits, which no privilege tool writes.
+    # At most ten of them: no account's uid is longer (2**32 has ten digits),
+    # and `int` refuses past 4 300 rather than read one.
+    uid = (
+        int(raw_uid)
+        if raw_uid and len(raw_uid) <= 10 and raw_uid.isascii() and raw_uid.isdigit()
+        else None
+    )
     return Delegation.declared(
         [{"kind": "user", "name": name or None, "uid": uid, "via": "privilege_tool"}]
     )
@@ -292,7 +305,7 @@ class VerifiedConnection:
     def verified(self) -> bool:
         return self.server_credential.uid == self.expected_uid
 
-    def _echoed_generation(self, document: object) -> Problem | None:
+    def _echoed_generation(self, document: object, status: int = 200) -> Problem | None:
         """The published refusal when a response does not speak this connection's generation.
 
         Article 13: the generation is echoed on every response and recorded by
@@ -304,15 +317,31 @@ class VerifiedConnection:
             return None
         echoed = document.get("contract_generation")
         if not isinstance(echoed, int) or isinstance(echoed, bool):
-            return None
+            # An echo that is absent, a string, a float or a boolean names no
+            # generation, so none was agreed and nothing in the answer can be
+            # read as this generation's — an `allow` least of all. The binding
+            # client answers the same (`SocketClient._interpret`).
+            return _problem(
+                ProblemCode.GENERATION_UNSUPPORTED,
+                f"the answer echoed contract generation {printable_excerpt(echoed)}, "
+                f"expected {self.negotiated_generation}"
+                f"{carried_problem(document) if status != 200 else ''}",
+                generation=None,
+            )
         problem = negotiate_generation(SUPPORTED_GENERATIONS, echoed)
         if problem is not None:
             return problem
+        if status != 200 and is_admission_refusal(read_problem(document), echoed):
+            # Given before the far end read which generation this request
+            # speaks, so stamped with the oldest it serves: it stands with
+            # its own reason. Only these refusals, and never an answer.
+            return None
         if echoed != self.negotiated_generation:
             return _problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
                 f"this connection was opened on contract generation "
-                f"{self.negotiated_generation} and the answer echoes {echoed}",
+                f"{self.negotiated_generation} and the answer echoes {printable_excerpt(echoed)}"
+                f"{carried_problem(document) if status != 200 else ''}",
                 generation=echoed,
             )
         return None
@@ -345,11 +374,12 @@ class VerifiedConnection:
         # otherwise careful about.
         sent = False
         try:
-            self.http.request(method, target, body=body, headers=headers)
+            early = early_answer.send(self.http, method, target, body=body, headers=headers)
             # From here on the far end MAY have the request, which is the whole
-            # of what the retryability below turns on.
-            sent = True
-            response = self.http.getresponse()
+            # of what the retryability below turns on. An answer given before
+            # the request was whole answers a request nobody received whole.
+            sent = early is None
+            response = early or self.http.getresponse()
             arrived = response.read()
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as error:
             # No answer about the effect exists. A reply lost to a write may
@@ -429,7 +459,7 @@ class VerifiedConnection:
         transport answers it like every other client of the contract.
         """
         status, document = self._request("GET", STATUS_TARGET)
-        if (refusal := self._echoed_generation(document)) is not None:
+        if (refusal := self._echoed_generation(document, status)) is not None:
             return CouldNotAsk(refusal)
         if status != 200:
             return self._classify(status, document)
@@ -442,7 +472,7 @@ class VerifiedConnection:
     def read_whoami(self) -> Result[WhoAmI]:
         """What the daemon says this connection is."""
         status, document = self._request("GET", WHOAMI_TARGET)
-        if (refusal := self._echoed_generation(document)) is not None:
+        if (refusal := self._echoed_generation(document, status)) is not None:
             return CouldNotAsk(refusal)
         if status != 200:
             return self._classify(status, document)
@@ -460,7 +490,7 @@ class VerifiedConnection:
         if delegation is not None:
             document["delegation"] = delegation.to_document()
         status, answer = self._request("POST", DECISIONS_TARGET, document)
-        if (refusal := self._echoed_generation(answer)) is not None:
+        if (refusal := self._echoed_generation(answer, status)) is not None:
             return CouldNotAsk(refusal)
         if status == 200:
             # Article 1: the same reading as `read_status` and `read_whoami`,
@@ -609,7 +639,7 @@ class VerifiedConnection:
         """The one front guard of the four document operations: the two decision reads
         and the two approval operations. The status, whoami and ask paths, and the
         evidence reads, keep checks of their own (a later change folds them here)."""
-        if (refusal := self._echoed_generation(document)) is not None:
+        if (refusal := self._echoed_generation(document, status)) is not None:
             return CouldNotAsk(refusal)
         if status != 200:
             return self._classify(status, document)
@@ -630,7 +660,7 @@ class VerifiedConnection:
     def _evidence_read(self, target: str) -> Result[Mapping[str, object]]:
         status, document = self._request("GET", target)
         if status != 200:
-            if (refusal := self._echoed_generation(document)) is not None:
+            if (refusal := self._echoed_generation(document, status)) is not None:
                 return CouldNotAsk(refusal)
             return self._classify(status, document)
         if not isinstance(document, Mapping):
@@ -660,7 +690,7 @@ def _classified(document: Mapping[str, object]) -> Result[Any]:
     A document arrived, so a control plane answered, and the class column is
     the whole of the answer to which result this is.
     """
-    problem = read_problem(document)
+    problem = far_end_generation_refusal(read_problem(document))
     if problem_class_of(problem) == "refused":
         return Refused(problem)
     return CouldNotAsk(problem)

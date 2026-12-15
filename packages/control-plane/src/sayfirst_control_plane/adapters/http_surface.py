@@ -17,6 +17,7 @@ import socket
 import time
 from contextlib import suppress
 from datetime import UTC, datetime
+from functools import cache
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Final
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -28,8 +29,17 @@ from sayfirst_contract.binding.http_unix_socket.routes import (
     selects_stream,
 )
 from sayfirst_contract.decisions import DecisionAsk
-from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
-from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
+from sayfirst_contract.generation import (
+    CONTRACT_GENERATION,
+    SUPPORTED_GENERATIONS,
+    UNREAD_REQUEST_GENERATION,
+)
+from sayfirst_contract.problems import (
+    Problem,
+    ProblemCode,
+    printable_member,
+    problem_retryable,
+)
 from sayfirst_contract.whoami import DelegationOutOfBounds
 
 from ..application.evidence_emitter import (
@@ -188,8 +198,15 @@ _MAX_REFUSAL_DETAIL: Final[int] = 120
 _ASK_SCHEMA: Final[str] = "decision-ask-request"
 """The published schema an ask is judged by, read rather than restated."""
 
-_ASK_MEMBERS: Final[frozenset[str]] = frozenset(domain_schema(_ASK_SCHEMA)["properties"])  # type: ignore[arg-type]
-"""Every member generation one defines on a decision request, from the schema.
+
+@cache
+def _members(schema: str, generation: int | None = None) -> frozenset[str]:
+    """Every member a generation defines on one request, read from its schema."""
+    return frozenset(domain_schema(schema, generation)["properties"])  # type: ignore[arg-type]
+
+
+_ASK_MEMBERS: Final[frozenset[str]] = _members(_ASK_SCHEMA)
+"""Every member the current generation defines on a decision request, from the schema.
 
 Article 13: a client never sends a request member its generation does not
 define, so a member this generation does not carry is refused by the code the
@@ -200,8 +217,8 @@ be one this route quietly refuses."""
 _RESOLVE_SCHEMA: Final[str] = "approval-resolve-request"
 """The published schema one person's act is judged by, read rather than restated."""
 
-_RESOLVE_MEMBERS: Final[frozenset[str]] = frozenset(domain_schema(_RESOLVE_SCHEMA)["properties"])  # type: ignore[arg-type]
-"""Every member generation one defines on a resolution, from the schema.
+_RESOLVE_MEMBERS: Final[frozenset[str]] = _members(_RESOLVE_SCHEMA)
+"""Every member the current generation defines on a resolution, from the schema.
 
 Read the same way the ask's members are, and refused the same way. One absence
 in that list carries a rule of its own: the published request names no person,
@@ -297,6 +314,23 @@ def _one(query: list[tuple[str, str]], name: str) -> str | None:
     return values[0] if len(values) == 1 else None
 
 
+def _query_generation(raw: str) -> int | None:
+    """The generation a query spells, or `None` where it spells no integer.
+
+    The one reader of a generation in a query, for the route and for an early
+    refusal alike: two readers had parted company, so one spelling was answered
+    in one generation by the route and in another by a refusal before it. It
+    reads what the read routes have always read — Python's `int`, signs, spaces,
+    underscores and other scripts' digits included — and a spelling `int`
+    refuses, a value too long to convert above all, is no integer here rather
+    than a defect of the daemon.
+    """
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 def _generation_refusal(query: list[tuple[str, str]]) -> tuple[str, str] | None:
     """The generation this request declared, refused by name when it is not one.
 
@@ -307,16 +341,15 @@ def _generation_refusal(query: list[tuple[str, str]]) -> tuple[str, str] | None:
     raw = _one(query, "contract_generation")
     if raw is None:
         return ("generation_missing", "contract_generation is required")
-    try:
-        generation = int(raw)
-    except ValueError:
+    generation = _query_generation(raw)
+    if generation is None:
         return ("generation_unreadable", "contract_generation is not an integer")
     if generation not in SUPPORTED_GENERATIONS:
         return ("generation_unsupported", "contract_generation is not supported")
     return None
 
 
-def _problem(code: str, message: str) -> Problem:
+def _problem(code: str, message: str, generation: int = CONTRACT_GENERATION) -> Problem:
     """One problem, with the retryability its own registry publishes.
 
     Whether a problem may be retried is a fact of the contract, answered in
@@ -327,7 +360,7 @@ def _problem(code: str, message: str) -> Problem:
     that edits the registry (article 13: one contract, both sides).
     """
     published = ProblemCode(code)
-    return Problem(published, message, problem_retryable(published), CONTRACT_GENERATION)
+    return Problem(published, message, problem_retryable(published), generation)
 
 
 def _effect_decision(decision: Any, position: Any) -> EffectDecision:
@@ -432,6 +465,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         """The grant this connection issued, if it issued one (article 10)."""
         self._sweep_defect_logged = False
         """Whether the sweep on this held connection has already reported a defect."""
+        self._request_generation: int | None = None
+        """The generation the request being answered declared, once it is one served.
+
+        Every answer to that request is in that generation, refusals included
+        (article 13). A refusal given before the request has declared one this
+        server speaks is in the oldest generation served; the two reads that
+        declare none answer in the generation this distribution pins."""
         self.timeout = connection_timeout(
             None if identity is None else identity.status, server.daemon.settings
         )
@@ -492,9 +532,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.answered = True
 
     def _send_problem(self, code: str, message: str) -> None:
+        # A refusal given before the request's generation was read — an
+        # admission refusal above all, whose body is never read — is in the
+        # oldest generation served, so a client of that generation reads it
+        # as it always has (`UNREAD_REQUEST_GENERATION`).
+        generation = self._request_generation or UNREAD_REQUEST_GENERATION
         self._send(
             _STATUS_BY_CODE.get(code, 500),
-            _problem(code, message).to_document(CONTRACT_GENERATION),
+            _problem(code, message, generation).to_document(generation),
         )
 
     def _consume_body(self) -> bytes | None:
@@ -552,7 +597,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._send_problem(
             "request_malformed",
             "this daemon reads a body framed by Content-Length; "
-            f"Transfer-Encoding: {encoding} is not read",
+            # The header's value is the caller's, so it is repeated escaped.
+            f"Transfer-Encoding: {printable_member(encoding.strip())} is not read",
         )
         return None
 
@@ -591,9 +637,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return True
 
     def _document(self, raw: bytes) -> object:
+        self._body_unread = False
         try:
             return json.loads(raw or b"{}")
-        except (ValueError, json.JSONDecodeError):
+        except (ValueError, json.JSONDecodeError, RecursionError):
+            # A body nested past what the parser descends, or holding an
+            # integer longer than the 4 300 digits it converts, is within the
+            # bound this daemon reads and is no document it can read either: it
+            # is answered as every other unreadable body is, never as
+            # `internal`, and the refusal says the body was not read.
+            self._body_unread = True
             return {}
 
     # -- the surface ----------------------------------------------------------
@@ -622,10 +675,44 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _note_declared_generation(
+        self, declared: object, *, spelled_in_query: bool = False
+    ) -> None:
+        """Answer in the generation a request declared, as soon as it is known.
+
+        Called only once `_guard` has admitted the peer, and only with what has
+        already been read: the query of the request line, or a body already
+        read within its bound. A generation this server does not serve changes
+        nothing, and the refusal that follows is in the oldest one served.
+        Without this, a refusal of an admitted request given before its route
+        reads the generation — an operation this deployment does not serve, a
+        framing it does not read — came back in another generation than the
+        one asked in, and a client of the later generation could not read it
+        (article 13).
+        """
+        if self._request_generation is not None:
+            return
+        if isinstance(declared, str):
+            # Text is a generation only in the query of the request line, which
+            # is text by construction, and it is read there as the route reads
+            # it. In a body a string is not an integer of the schema: that
+            # request is `generation_unreadable`, and nothing in it was read as
+            # a generation.
+            declared = _query_generation(declared) if spelled_in_query else None
+            if declared is None:
+                return
+        if is_published_integer(declared) and int(declared) in SUPPORTED_GENERATIONS:  # type: ignore[call-overload]
+            self._request_generation = int(declared)  # type: ignore[call-overload]
+
+    def _note_query_generation(self) -> None:
+        query = parse_qsl(urlsplit(self.path).query, keep_blank_values=True)
+        self._note_declared_generation(_one(query, "contract_generation"), spelled_in_query=True)
+
     def do_GET(self) -> None:
         if not self._guard():
             return
         assert self.identity is not None
+        self._note_query_generation()
         if self._consume_body() is None:
             return
         split = urlsplit(self.path)
@@ -656,8 +743,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if refusal is not None:
             self._send_problem(*refusal)
             return
+        generation = _query_generation(_one(query, "contract_generation") or "")
+        assert generation is not None, "the refusal above has read it"
+        self._request_generation = generation
         if operation == "read_policy_status":
-            services.decision_routes.read_policy_status(self.connection)
+            services.decision_routes.read_policy_status(self.connection, generation)
             self._answered_on_the_connection(streamed=False)
             return
         if operation == "read_decision":
@@ -665,15 +755,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                 _one(query, "scope") or "",
                 parameters["decision_ref"],
                 self.connection,
+                generation,
             )
             self._answered_on_the_connection(streamed=False)
             return
         if operation == "read_approval":
-            self._answer_approval(services, _one(query, "scope") or "", parameters["approval_ref"])
+            self._answer_approval(
+                services, _one(query, "scope") or "", parameters["approval_ref"], generation
+            )
             return
         self._answer_evidence(services, operation, parameters["scope"], query)
 
-    def _answer_approval(self, services: Any, scope: str, approval_ref: str) -> None:
+    def _answer_approval(
+        self, services: Any, scope: str, approval_ref: str, generation: int
+    ) -> None:
         """One approval as of now, or the refusal its own route publishes.
 
         Answered through this handler rather than written on the connection.
@@ -689,7 +784,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_problem("operation_unknown", "operation is not defined")
             return
         try:
-            document = routes.read(scope, approval_ref)
+            document = routes.read(scope, approval_ref, generation)
         except READ_REFUSALS as refused:
             self._send_problem(refused.code, str(refused))
             return
@@ -822,9 +917,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         assert self.identity is not None
+        self._note_query_generation()
         raw = self._consume_body()
         if raw is None:
             return
+        read = self._document(raw)
+        if isinstance(read, dict):
+            self._note_declared_generation(read.get("contract_generation"))
         target = urlsplit(self.path).path
         matched = match_target("POST", target)
         if matched is None:
@@ -877,7 +976,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         """
         generation = document.get("contract_generation")
         if generation is None:
-            self._send_problem("generation_missing", "contract_generation is required")
+            # The code a body without a generation has always been answered
+            # with; the message says which of the two it is.
+            self._send_problem(
+                "generation_missing",
+                "the body was not read as a JSON document, so no contract_generation was read"
+                if getattr(self, "_body_unread", False)
+                else "contract_generation is required",
+            )
             return False
         if not is_published_integer(generation):
             # What an `integer` is, asked of the module that holds the published
@@ -890,6 +996,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if generation not in SUPPORTED_GENERATIONS:
             self._send_problem("generation_unsupported", "contract_generation is not supported")
             return False
+        # One JSON number: `1.0` is the generation 1 (6.1.1).
+        self._request_generation = int(generation)  # type: ignore[arg-type]
         return True
 
     def _resolve_approval(self, approval_ref: str, raw: bytes) -> None:
@@ -929,9 +1037,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             )
             return
         assert self.identity.status == ESTABLISHED
-        if not self._request_is_of_this_generation(
-            document, schema=_RESOLVE_SCHEMA, members=_RESOLVE_MEMBERS
-        ):
+        if not self._request_is_of_this_generation(document, schema=_RESOLVE_SCHEMA):
             return
         try:
             answer = routes.resolve(
@@ -947,7 +1053,6 @@ class RequestHandler(BaseHTTPRequestHandler):
         document: dict[str, object],
         *,
         schema: str = _ASK_SCHEMA,
-        members: frozenset[str] = _ASK_MEMBERS,
     ) -> bool:
         """Hold a request to the schema its route publishes, before anything acts on it.
 
@@ -966,11 +1071,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         This runs before the scope is touched, because touching a scope writes
         to its chain.
         """
-        unknown = sorted(set(document) - members)
+        generation = self._request_generation
+        unknown = sorted(set(document) - _members(schema, generation))
         if unknown:
-            self._send_problem("member_unknown", f"{unknown[0]} is not a request member")
+            self._send_problem(
+                "member_unknown", f"{printable_member(unknown[0])} is not a request member"
+            )
             return False
-        complaint = refused_by(document, schema)
+        complaint = refused_by(document, schema, generation)
         if complaint is not None:
             self._send_problem("request_malformed", complaint)
             return False
@@ -991,6 +1099,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 correlation=correlation if isinstance(correlation, str) else None,
             ),
             self._deciding_principal(),
+            self._request_generation or CONTRACT_GENERATION,
         )
         accept = self.headers.get(ACCEPT_HEADER)
         in_flight = services.decisions.in_flight
@@ -1189,6 +1298,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         """
         if not self._guard():
             return
+        self._note_query_generation()
         if self._consume_body() is None:  # whatever it framed, so the stream stays framed
             return
         self._send_problem("operation_unknown", "operation is not defined")
@@ -1201,6 +1311,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         zero bytes written and no record anywhere. Rule P1 already says what a
         programming error is answered with — `internal`, "and logged".
         """
+        # A generation is one request's: the next request on this connection
+        # declares its own, and one refused before it declares any is answered
+        # in the oldest generation served, never in the previous request's.
+        self._request_generation = None
+        # So is whether an answer was begun: a connection that carried one
+        # answer still owes the next request its own, a defect included.
+        self.answered = False
         try:
             super().handle_one_request()
         except OSError:

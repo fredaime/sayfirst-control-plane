@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from sayfirst_contract.generation import CONTRACT_GENERATION
+
 from sayfirst_control_plane.application.evidence_emitter import EvidenceConnection
 from sayfirst_control_plane.application.evidence_reads import (
     PAGE_BOUND,
@@ -35,6 +37,7 @@ class EvidenceRoutes:
             page_size=PAGE_BOUND if page_size is None else page_size,
             connection=connection,
             principal=principal,
+            generation=_generation(values),
         )
 
     def export(
@@ -55,7 +58,19 @@ class EvidenceRoutes:
             to_sequence=_integer(values, "to_sequence", required=False),
             connection=connection,
             principal=principal,
+            generation=_generation(values),
         )
+
+
+def _generation(values: dict[str, str]) -> int:
+    """The generation the read declared, which the surface has already held.
+
+    The surface answers the three generation codes before a read reaches this
+    route, so a value here is one it accepted; a caller in process that
+    passed none is reading in the generation this distribution pins.
+    """
+    declared = values.get("contract_generation")
+    return CONTRACT_GENERATION if declared is None else int(declared)
 
 
 def _query(query: Sequence[tuple[str, str]], allowed: set[str]) -> dict[str, str]:

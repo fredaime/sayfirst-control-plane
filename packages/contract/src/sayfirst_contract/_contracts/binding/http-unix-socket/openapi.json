@@ -15,7 +15,9 @@
             "type": "integer"
           },
           "reason": {
+            "description": "Prose in any script. Generation 2 refuses every control character (C0, DEL and C1, line breaks and tabs included), U+2028 and U+2029, the directional marks, embeddings, overrides and isolates (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), the deprecated format characters U+206A to U+206F and a lone surrogate; U+200C and U+200D are prose and are accepted.",
             "maxLength": 1024,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
             "type": "string"
           },
           "resolution": {
@@ -28,7 +30,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           }
         },
@@ -40,7 +42,7 @@
         ],
         "title": "Approval resolve request",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "approval-result": {
         "additionalProperties": true,
@@ -139,7 +141,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           },
           "state": {
@@ -168,7 +170,7 @@
         ],
         "title": "Approval result",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "decision-ask-request": {
         "additionalProperties": false,
@@ -189,7 +191,9 @@
             "type": "integer"
           },
           "correlation": {
+            "description": "An identifier the boundary chose, in visible ASCII only: generation 2 refuses a space, a control character or any character outside U+0021 to U+007E.",
             "maxLength": 128,
+            "pattern": "^[!-~]*$",
             "type": "string"
           },
           "delegation": {
@@ -198,7 +202,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           }
         },
@@ -208,7 +212,7 @@
         ],
         "title": "Decision ask request",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "decision-record": {
         "additionalProperties": true,
@@ -338,7 +342,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           }
         },
@@ -360,7 +364,7 @@
         ],
         "title": "Decision record",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "decision-result": {
         "additionalProperties": true,
@@ -498,7 +502,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           }
         },
@@ -520,11 +524,11 @@
         ],
         "title": "Decision result",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "delegation": {
         "additionalProperties": false,
-        "description": "Declared by the peer, not verified by the daemon. Every length bound is counted in UTF-8 bytes and published as x-max-bytes; maxLength is the weaker code-point bound a generic validator can check on its own.",
+        "description": "Declared by the peer, not verified by the daemon. Every length bound is counted in UTF-8 bytes and published as x-max-bytes; maxLength is the weaker code-point bound a generic validator can check on its own. In generation 2 kind, via, name and status refuse the characters approval-resolve-request refuses in reason.",
         "properties": {
           "chain": {
             "items": {
@@ -533,11 +537,13 @@
                 "kind": {
                   "maxLength": 64,
                   "minLength": 1,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
                   "type": "string",
                   "x-max-bytes": 64
                 },
                 "name": {
                   "maxLength": 256,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
                   "type": [
                     "string",
                     "null"
@@ -554,6 +560,7 @@
                 "via": {
                   "maxLength": 64,
                   "minLength": 1,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
                   "type": "string",
                   "x-documented-values": [
                     "privilege_tool",
@@ -576,11 +583,14 @@
             "type": "array"
           },
           "status": {
+            "maxLength": 64,
             "minLength": 1,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
             "type": "string",
             "x-documented-values": [
               "declared"
-            ]
+            ],
+            "x-max-bytes": 64
           }
         },
         "required": [
@@ -588,7 +598,7 @@
         ],
         "title": "Delegation",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "evidence-entry": {
         "$defs": {
@@ -1310,7 +1320,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           },
           "sequence": {
@@ -1332,7 +1342,7 @@
         ],
         "title": "Evidence entry",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "evidence-entry-writer": {
         "$defs": {
@@ -2005,7 +2015,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           },
           "sequence": {
@@ -2027,14 +2037,14 @@
         ],
         "title": "Evidence entry (new writer)",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "evidence-export-result": {
         "additionalProperties": true,
         "description": "A deterministic bounded raw evidence bundle.",
         "properties": {
           "contract_version": {
-            "const": "1",
+            "const": "2",
             "type": "string"
           },
           "entries": {
@@ -2132,7 +2142,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           },
           "to_sequence": {
@@ -2159,14 +2169,14 @@
         ],
         "title": "Evidence export result",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "evidence-page-result": {
         "additionalProperties": true,
         "description": "A bounded raw range and its verification.",
         "properties": {
           "contract_version": {
-            "const": "1",
+            "const": "2",
             "type": "string"
           },
           "entries": {
@@ -2190,7 +2200,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           },
           "to_sequence": {
@@ -2215,7 +2225,7 @@
         ],
         "title": "Evidence page result",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "evidence-verdict": {
         "additionalProperties": true,
@@ -2308,7 +2318,7 @@
           "scope": {
             "maxLength": 128,
             "minLength": 1,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
             "type": "string"
           },
           "sequence": {
@@ -2355,7 +2365,7 @@
         ],
         "title": "Evidence verdict",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "grant": {
         "additionalProperties": false,
@@ -2386,7 +2396,7 @@
               "scope": {
                 "maxLength": 128,
                 "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
                 "type": "string"
               }
             },
@@ -2443,7 +2453,7 @@
         ],
         "title": "Grant",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "grant-signal": {
         "additionalProperties": true,
@@ -2491,7 +2501,7 @@
         ],
         "title": "Grant signal",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "peer": {
         "additionalProperties": true,
@@ -2526,7 +2536,7 @@
         ],
         "title": "Peer",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "policy-status": {
         "additionalProperties": true,
@@ -2565,7 +2575,7 @@
               "kind": {
                 "maxLength": 64,
                 "minLength": 1,
-                "pattern": "^[a-z][a-z0-9_-]*$",
+                "pattern": "^[a-z][a-z0-9_\\-]*$",
                 "type": "string",
                 "x-reserved-values": [
                   "memory",
@@ -2604,7 +2614,7 @@
         ],
         "title": "Policy status",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "principal": {
         "additionalProperties": true,
@@ -2690,7 +2700,7 @@
         ],
         "title": "Principal",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "problem-document": {
         "additionalProperties": true,
@@ -2729,7 +2739,7 @@
         ],
         "title": "Problem document",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "status-result": {
         "additionalProperties": true,
@@ -2822,7 +2832,7 @@
                     "scope": {
                       "maxLength": 128,
                       "minLength": 1,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
                       "type": "string"
                     },
                     "state": {
@@ -3041,7 +3051,7 @@
         ],
         "title": "Status result",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       },
       "whoami-result": {
         "additionalProperties": true,
@@ -3123,14 +3133,14 @@
         ],
         "title": "Who am I result",
         "type": "object",
-        "x-contract-generation": 1
+        "x-contract-generation": 2
       }
     }
   },
   "info": {
     "title": "sayfirst-contract",
-    "version": "0.3.3",
-    "x-contract-generation": 1
+    "version": "0.4.0",
+    "x-contract-generation": 2
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3164,7 +3174,7 @@
             "schema": {
               "maxLength": 128,
               "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
               "type": "string"
             }
           }
@@ -3565,7 +3575,7 @@
             "schema": {
               "maxLength": 128,
               "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
               "type": "string"
             }
           }
@@ -3756,7 +3766,7 @@
             "schema": {
               "maxLength": 128,
               "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
               "type": "string"
             }
           },
@@ -3883,7 +3893,7 @@
             "schema": {
               "maxLength": 128,
               "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
               "type": "string"
             }
           },

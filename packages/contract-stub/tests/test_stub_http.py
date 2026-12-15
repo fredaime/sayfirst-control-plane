@@ -35,7 +35,11 @@ from sayfirst_contract.evidence import (
     verify_chain,
     verify_export,
 )
-from sayfirst_contract.generation import CONTRACT_GENERATION, NegotiatedClient
+from sayfirst_contract.generation import (
+    CONTRACT_GENERATION,
+    UNREAD_REQUEST_GENERATION,
+    NegotiatedClient,
+)
 from sayfirst_contract.golden import Scenario, load_scenarios
 from sayfirst_contract.policy import ProjectionStep
 from sayfirst_contract.problems import ProblemCode
@@ -259,7 +263,7 @@ def test_an_unknown_route_answers_operation_unknown(tmp_path: Path) -> None:
             status, problem = request(socket_path, method, target)
             assert status in {404, 405}
             assert problem["code"] == "operation_unknown"
-            assert problem["contract_generation"] == 1
+            assert problem["contract_generation"] == UNREAD_REQUEST_GENERATION
 
 
 def test_every_unlisted_method_answers_a_problem_document(tmp_path: Path) -> None:
@@ -275,7 +279,7 @@ def test_every_unlisted_method_answers_a_problem_document(tmp_path: Path) -> Non
             assert "content-type: application/json" in headers
             problem = json.loads(body)
             assert problem["code"] == "operation_unknown"
-            assert problem["contract_generation"] == 1
+            assert problem["contract_generation"] == UNREAD_REQUEST_GENERATION
 
 
 def test_the_socket_file_is_private(tmp_path: Path) -> None:
@@ -368,10 +372,12 @@ def test_every_served_stub_document_matches_the_published_schema(tmp_path: Path)
                 socket_path,
                 "POST",
                 "/decisions",
-                scenario.ask.to_document(1),
+                scenario.ask.to_document(scenario.generation or CONTRACT_GENERATION),
             )
             schema_name = (
-                "problem-document" if scenario.given.policy_unavailable else "decision-result"
+                "problem-document"
+                if scenario.given.policy_unavailable or scenario.expect.result == "refused"
+                else "decision-result"
             )
             jsonschema.validate(decision, domain_schema(schema_name))
             validated += 1
@@ -478,7 +484,7 @@ def test_the_fake_serves_every_answer_in_the_media_type_the_binding_selects(
         connection.request(
             "POST",
             "/decisions",
-            body=json.dumps(scenario.ask.to_document(1)),
+            body=json.dumps(scenario.ask.to_document(scenario.generation or 1)),
             headers={
                 "Content-Type": DOCUMENT_MEDIA_TYPE,
                 str(selector["header"]): str(selector["selects"]),
@@ -594,6 +600,7 @@ def test_a_malformed_evidence_scope_answers_the_code_the_daemon_answers(tmp_path
         )
     assert status == 400
     assert problem["code"] == "scope_invalid"
+    # The read declared generation 1, so the refusal is in generation 1.
     assert problem["contract_generation"] == 1
 
 

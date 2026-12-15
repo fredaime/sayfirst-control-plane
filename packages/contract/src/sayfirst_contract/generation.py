@@ -114,12 +114,13 @@ def negotiate_generation(supported: tuple[int, ...], requested: int) -> Problem 
     luck (article 13 — one contract, both sides).
     """
     from .problems import Problem, ProblemCode, problem_retryable
+    from .values import printable_excerpt
 
     if requested in supported:
         return None
     return Problem(
         ProblemCode.GENERATION_UNSUPPORTED,
-        f"contract generation {requested} is not supported",
+        f"contract generation {printable_excerpt(requested)} is not supported",
         problem_retryable(ProblemCode.GENERATION_UNSUPPORTED),
         requested,
     )
@@ -141,6 +142,15 @@ SUPPORTED_GENERATIONS: Final[tuple[int, ...]] = supported_generations(
     release=DISTRIBUTION_RELEASE,
 )
 
+UNREAD_REQUEST_GENERATION: Final[int] = min(SUPPORTED_GENERATIONS)
+"""The generation of a refusal given before the request's own generation is read.
+
+The oldest generation served: a refusal of a peer that is not admitted is
+given before any byte of its request is read, and a client of the oldest
+generation still served — which knows nothing of the later ones — reads it
+exactly as it did before they existed. `ADMISSION_REFUSALS` in `problems` is
+what a client of a later generation accepts under it."""
+
 
 class NegotiatedClient:
     """A domain client that stops operations after incompatible negotiation."""
@@ -152,9 +162,10 @@ class NegotiatedClient:
         self._status: Result[Status] = client.read_status()
         self._blocked = None
         if isinstance(self._status, Answered):
-            problem = negotiate_generation(
-                self._status.value.supported_generations, CONTRACT_GENERATION
-            )
+            # The generation the wrapped client speaks, which is the pinned one
+            # unless it was built to speak another this distribution serves.
+            spoken = getattr(client, "generation", CONTRACT_GENERATION)
+            problem = negotiate_generation(self._status.value.supported_generations, spoken)
             if problem is not None:
                 self._blocked = CouldNotAsk(problem)
         elif isinstance(self._status, Refused):

@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import Final, Literal
 
 from .problems import classes_by_code, problem_class
-from .values import Unknown, read_enum
+from .values import Unknown, read_enum, read_generation
 
 WELL_KNOWN_KINDS: Final[tuple[str, ...]] = ("user", "service", "workload", "process")
 """The documented kinds. The registry is open; this is not an enumeration."""
@@ -249,7 +249,17 @@ class Delegation:
 
 
 def _bounded(value: str, limit: int, member: str) -> str:
-    if len(value.encode()) > limit:
+    try:
+        width = len(value.encode())
+    except UnicodeEncodeError:
+        # A lone surrogate has no UTF-8 form, so it is not inside a bound
+        # counted in UTF-8 bytes. `json.loads` produces one, and measuring it
+        # raised out of the request instead of refusing it (article 1). The
+        # value itself is not repeated.
+        raise DelegationOutOfBounds(
+            f"delegation {member} is not UTF-8, and its bound is counted in UTF-8 bytes"
+        ) from None
+    if width > limit:
         raise DelegationOutOfBounds(f"delegation {member} is longer than {limit} bytes")
     return value
 
@@ -343,7 +353,7 @@ class WhoAmI:
         if not isinstance(peer, Mapping):
             raise ValueError("peer must be an object")
         return cls(
-            contract_generation=int(document["contract_generation"]),  # type: ignore[arg-type]
+            contract_generation=read_generation(document["contract_generation"]),
             connection_id=str(document["connection_id"]),
             socket_path=str(document["socket_path"]),
             mode=read_enum(Mode, document["mode"]),

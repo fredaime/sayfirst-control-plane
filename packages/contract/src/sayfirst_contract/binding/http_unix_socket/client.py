@@ -24,17 +24,22 @@ from ...policy import PolicyStatus
 from ...problems import (
     Problem,
     ProblemCode,
+    carried_problem,
+    far_end_generation_refusal,
+    is_admission_refusal,
     problem_class_of,
     problem_retryable,
     read_problem,
 )
 from ...replay import ScenarioNotApplicable
 from ...status import Status
+from ...transport import early_answer
 from ...transport.peer import (
     PeerCredentialUnavailable,
     PeerIdentityUnsupported,
     select_peer_identity,
 )
+from ...values import printable_excerpt, printable_text
 from ...whoami import WhoAmI
 from .routes import DOCUMENT_MEDIA_TYPE, STREAM_MEDIA_TYPE
 
@@ -266,10 +271,16 @@ class SocketClient:
         *,
         expected_uid: int,
         timeout: float = 5.0,
+        generation: int = CONTRACT_GENERATION,
     ) -> None:
         self.socket_path = socket_path
         self.expected_uid = expected_uid
         self.timeout = timeout
+        #: The generation this client speaks: sent on every request that
+        #: declares one and expected back in every answer (article 13). The
+        #: one this distribution pins unless a caller names another it serves,
+        #: as a replay of an earlier generation's scenarios does.
+        self.generation = generation
         self._operations = _published_operations()
 
     def _operation(self, name: str) -> _Operation:
@@ -293,11 +304,12 @@ class SocketClient:
             headers["Content-Type"] = DOCUMENT_MEDIA_TYPE
         sent = False
         try:
-            connection.request(method, target, body=body, headers=headers)
+            early = early_answer.send(connection, method, target, body=body, headers=headers)
             # From here on the far end MAY have the request, which is the whole
-            # of what the retryability below turns on.
-            sent = True
-            response = connection.getresponse()
+            # of what the retryability below turns on. An answer given before
+            # the request was whole answers a request nobody received whole.
+            sent = early is None
+            response = early or connection.getresponse()
             # The binding publishes one selector for the two answers of a
             # decision, so which one arrived is read off the answer's own media
             # type rather than guessed from the request (article 13).
@@ -374,38 +386,42 @@ class SocketClient:
         if not generation_is_readable:
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response echoed contract generation {generation!r}, expected "
-                f"{CONTRACT_GENERATION}",
+                f"response echoed contract generation {printable_excerpt(generation)}, "
+                f"expected {self.generation}"
+                f"{carried_problem(payload) if status != 200 else ''}",
                 generation=None,
             )
         if status != 200:
             problem = read_problem(payload)
-            # A far end that publishes `generation_unsupported` has ANSWERED
-            # the question of the generation, so its answer stands instead of
-            # this client's own complaint about the generation it echoed
-            # (article 13). Precedence, not a class: which result it is comes
-            # from the column below like every other published code.
-            if (
-                problem.code is not ProblemCode.GENERATION_UNSUPPORTED
-                and generation != CONTRACT_GENERATION
-            ):
+            # An admission refusal is given before the far end read which
+            # generation this request speaks, so it is stamped with the oldest
+            # one it serves; it stands, with its own reason, under any
+            # generation this distribution knows. Any other refusal has to
+            # echo the generation asked in — `generation_unsupported` too: a
+            # daemon of an earlier release answers it in its own generation,
+            # which is not an answer to this request but the sign that the
+            # question was never put in a generation both sides speak. That is
+            # this client's own `generation_unsupported`, a could-not-ask, as
+            # the transport the reads use says it (article 13).
+            if not is_admission_refusal(problem, generation) and generation != self.generation:
                 return _client_problem(
                     ProblemCode.GENERATION_UNSUPPORTED,
-                    f"response echoed contract generation {generation!r}, expected "
-                    f"{CONTRACT_GENERATION}",
+                    f"response echoed contract generation {printable_excerpt(generation)}, "
+                    f"expected {self.generation}{carried_problem(payload)}",
                     generation=generation,
                 )
+            problem = far_end_generation_refusal(problem)
             # The class is the registry's, read once for both clients of this
             # contract (article 1). A code this generation does not define is a
             # could-not-ask, never a denial (articles 2 and 3).
             if problem_class_of(problem) == "could_not_ask":
                 return CouldNotAsk(problem)
             return Refused(problem)
-        if not accept_server_generation and generation != CONTRACT_GENERATION:
+        if not accept_server_generation and generation != self.generation:
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response echoed contract generation {generation!r}, expected "
-                f"{CONTRACT_GENERATION}",
+                f"response echoed contract generation {printable_excerpt(generation)}, "
+                f"expected {self.generation}",
                 generation=generation,
             )
         try:
@@ -437,7 +453,7 @@ class SocketClient:
         return self._read(
             operation.method,
             operation.target(),
-            ask.to_document(CONTRACT_GENERATION),
+            ask.to_document(self.generation),
             read_decision,
             accept=self.DECISION_ACCEPT,
         )  # type: ignore[return-value]
@@ -464,10 +480,11 @@ class SocketClient:
         connection = _UnixConnection(self.socket_path, self.expected_uid, self.timeout)
         sent = False
         try:
-            connection.request(
+            early = early_answer.send(
+                connection,
                 operation.method,
                 operation.target(),
-                body=json.dumps(ask.to_document(CONTRACT_GENERATION)),
+                body=json.dumps(ask.to_document(self.generation)),
                 headers={
                     "Accept": self.DECISION_ACCEPT,
                     "Content-Type": DOCUMENT_MEDIA_TYPE,
@@ -475,8 +492,8 @@ class SocketClient:
             )
             # From here on the far end MAY have the ask, and this operation is
             # always a write: a decision it answers is a decision it recorded.
-            sent = True
-            response = connection.getresponse()
+            sent = early is None
+            response = early or connection.getresponse()
             streamed = response.headers.get_content_type() == STREAM_MEDIA_TYPE
             frame = _next_frame(response) if streamed else json.loads(response.read())
         except _UnexpectedPeer as exc:
@@ -504,12 +521,14 @@ class SocketClient:
             )
         except (
             http.client.HTTPException,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
+            # `json.JSONDecodeError` and `UnicodeDecodeError` are both, and so
+            # is the refusal to convert an integer past 4 300 digits: an answer
+            # this client cannot read, never an exception out of the boundary.
+            ValueError,
             RecursionError,
         ) as exc:
             connection.close()
-            return _client_problem(ProblemCode.ANSWER_UNREADABLE, str(exc)), None
+            return _client_problem(ProblemCode.ANSWER_UNREADABLE, printable_text(str(exc))), None
         if not isinstance(frame, dict):
             connection.close()
             return (
@@ -535,7 +554,7 @@ class SocketClient:
 
     def read_approval(self, scope: str, approval_ref: str) -> Result[Approval]:
         operation = self._operation("read_approval")
-        query = urlencode({"contract_generation": CONTRACT_GENERATION, "scope": scope})
+        query = urlencode({"contract_generation": self.generation, "scope": scope})
         target = operation.target(approval_ref=quote(approval_ref, safe=""))
         return self._read(  # type: ignore[return-value]
             operation.method, f"{target}?{query}", None, Approval.from_document
@@ -544,7 +563,7 @@ class SocketClient:
     def read_decision(self, scope: str, decision_ref: str) -> Result[Decision]:
         """Read a recorded decision in the requested scope."""
         operation = self._operation("read_decision")
-        query = urlencode({"contract_generation": CONTRACT_GENERATION, "scope": scope})
+        query = urlencode({"contract_generation": self.generation, "scope": scope})
         target = operation.target(decision_ref=quote(decision_ref, safe=""))
         return self._read(  # type: ignore[return-value]
             operation.method, f"{target}?{query}", None, read_decision
@@ -553,7 +572,7 @@ class SocketClient:
     def read_policy_status(self) -> Result[PolicyStatus]:
         """Read the daemon's current policy status."""
         operation = self._operation("read_policy_status")
-        query = urlencode({"contract_generation": CONTRACT_GENERATION})
+        query = urlencode({"contract_generation": self.generation})
         return self._read(  # type: ignore[return-value]
             operation.method, f"{operation.target()}?{query}", None, PolicyStatus.from_document
         )
@@ -565,7 +584,7 @@ class SocketClient:
         operation = self._operation("read_evidence")
         query = urlencode(
             [
-                ("contract_generation", CONTRACT_GENERATION),
+                ("contract_generation", self.generation),
                 ("from_sequence", from_sequence),
                 ("page_size", page_size),
             ]
@@ -579,7 +598,7 @@ class SocketClient:
         """Read one bounded export bundle; continue from its `next_from` if needed."""
         operation = self._operation("export_evidence")
         members = [
-            ("contract_generation", CONTRACT_GENERATION),
+            ("contract_generation", self.generation),
             ("from_sequence", from_sequence),
         ]
         if to_sequence is not None:
@@ -596,13 +615,12 @@ class SocketClient:
         if status != 200:
             return self._interpret(status, payload, lambda d: d)  # type: ignore[return-value]
         version = payload.get("contract_version")
-        if version != str(CONTRACT_GENERATION):
+        if version != str(self.generation):
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response carries contract version {version!r}, expected "
-                f"{str(CONTRACT_GENERATION)!r}",
+                f"response carries contract version {version!r}, expected {str(self.generation)!r}",
             )
-        return Answered(payload, CONTRACT_GENERATION)
+        return Answered(payload, self.generation)
 
     def resolve_approval(self, resolution: ApprovalResolution) -> Result[Approval]:
         operation = self._operation("resolve_approval")
@@ -610,7 +628,7 @@ class SocketClient:
         return self._read(
             operation.method,
             target,
-            resolution.to_document(CONTRACT_GENERATION),
+            resolution.to_document(self.generation),
             Approval.from_document,
         )  # type: ignore[return-value]
 

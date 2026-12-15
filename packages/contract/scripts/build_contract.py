@@ -19,6 +19,9 @@ from sayfirst_contract.artifacts import (  # noqa: E402
     DOMAIN_ARTIFACTS,
     DOMAIN_DOCUMENTS,
     DOMAIN_SCHEMAS,
+    FROZEN_GENERATIONS,
+    frozen_generation_failures,
+    unpublished_generation_trees,
 )
 from sayfirst_contract.binding.http_unix_socket.routes import (  # noqa: E402
     ACCEPT_HEADER,
@@ -260,6 +263,8 @@ def generate_scenario_docs() -> str:
             # which fixture reaches a published reason (article 13).
             for key, value in (after_the_act.get("after_resolution") or {}).items():
                 expected += f", `after_resolution.{key}={value}`"
+            for key, value in (after_the_act.get("resolution") or {}).items():
+                expected += f", `resolution.{key}={value}`"
         lines.append(f"| `{name}` | {scenario['binds']} | {scenario['article']} | {expected} |")
     lines.extend(("", SCENARIO_END))
     return "\n".join(lines)
@@ -300,17 +305,36 @@ def write_or_check(*, check: bool, docs: bool) -> tuple[str, ...]:
     return tuple(differences)
 
 
+def frozen_failures() -> tuple[str, ...]:
+    """Every file of an earlier generation's tree that is not the file it pins.
+
+    Those trees are never generated here and never written: a generation that
+    is no longer current is the tree it was published as (article 13), so the
+    one thing this script does with one is check it, in both modes.
+    """
+    return (
+        *unpublished_generation_trees(),
+        *(
+            f"generations/{generation}/{failure}"
+            for generation in sorted(FROZEN_GENERATIONS)
+            for failure in frozen_generation_failures(generation)
+        ),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--docs", action="store_true", help="include generated scenario prose")
     arguments = parser.parse_args()
+    frozen = frozen_failures()
+    for failure in frozen:
+        print(f"frozen generation differs from its pin: {failure}", file=sys.stderr)
     differences = write_or_check(check=arguments.check, docs=arguments.docs or arguments.check)
     if differences:
         for difference in differences:
             print(f"generated artefact differs: {difference}", file=sys.stderr)
-        return 1
-    return 0
+    return 1 if frozen or differences else 0
 
 
 if __name__ == "__main__":

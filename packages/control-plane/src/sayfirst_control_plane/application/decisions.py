@@ -552,7 +552,9 @@ class DecisionService:
                 None if consulted is None else consulted.approval_ref,
                 _instant(now),
                 question.ask.correlation,
-                CONTRACT_GENERATION,
+                # The generation the ask was made in, so the record says which
+                # contract the request it answers was read under (article 13).
+                question.generation,
                 extra,
             )
             on_connection = grant_connection or signal_writer is not None
@@ -1165,21 +1167,19 @@ class DecisionService:
         This runs for every ask, whichever surface carried it — the socket
         route validates the request document it received, and this validates
         the question whatever composed it, including one built in process.
+
+        The document is the one the ask writes for itself, so a member the ask
+        carries is held to the schema without being named again here: a copy
+        made member by member would let the next member through unread.
         """
-        ask = question.ask
-        document: dict[str, object] = {
-            "contract_generation": CONTRACT_GENERATION,
-            "capability": ask.capability,
-            "scope": ask.scope,
-        }
-        if ask.arguments_digest is not None:
-            document["arguments_digest"] = ask.arguments_digest
-        if ask.correlation is not None:
-            document["correlation"] = ask.correlation
-        complaint = refused_by(document, _ASK_SCHEMA)
+        document = question.ask.to_document(question.generation)
+        complaint = refused_by(document, _ASK_SCHEMA, question.generation)
         if complaint is None:
             return None
-        return DecisionService._problem(ProblemCode.REQUEST_MALFORMED, complaint)
+        return replace(
+            DecisionService._problem(ProblemCode.REQUEST_MALFORMED, complaint),
+            contract_generation=question.generation,
+        )
 
     @staticmethod
     def _problem(code: ProblemCode, message: str) -> Problem:

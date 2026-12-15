@@ -34,12 +34,15 @@ EXPECTED_ABSENT: dict[str, str] = {}
 
 REPLAYED = (
     "allow",
+    "correlation_refused",
+    "delegation_refused",
     "deny",
     "grant_miss_after_policy_version_change",
     "missing_policy",
     "no_grant_on_deny",
     "no_grant_without_signal_channel",
     "policy_unavailable_is_could_not_ask",
+    "reason_refused",
     "review_approve",
     "review_expire",
     "review_reject",

@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Final
 
-from sayfirst_contract.generation import CONTRACT_GENERATION
+from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
 
 from ...application.approvals import (
     ApprovalStore,
@@ -53,6 +53,7 @@ from ...application.approvals import (
 )
 from ...application.decisions import DecisionService
 from ...domain.approval import TERMINAL, Approval
+from ...domain.published_schema import refused_by
 from ...plugins.approval import UnrecordedApprovalResolution, resume_through_provider
 from ...plugins.interfaces import (
     ApprovalAction,
@@ -64,6 +65,26 @@ from ...plugins.interfaces import (
     ApprovalResolution,
     SuspendedApproval,
 )
+
+_RESOLVE_SCHEMA: Final = "approval-resolve-request"
+
+
+def _generation_of(document: Mapping[str, object]) -> int:
+    """The generation the act declares; the schema holds it to a published integer.
+
+    `1.0` is the integer 1 to the published schema. Anything else is left to
+    the schema of the current generation to refuse.
+    """
+    generation = document.get("contract_generation")
+    if isinstance(generation, float) and generation.is_integer():
+        generation = int(generation)
+    if (
+        isinstance(generation, int)
+        and not isinstance(generation, bool)
+        and generation in SUPPORTED_GENERATIONS
+    ):
+        return generation
+    return CONTRACT_GENERATION
 
 
 class ApprovalScopeRequired(ValueError):
@@ -183,12 +204,16 @@ class ApprovalRoutes:
         """
         return self.decisions.approvals is not None
 
-    def read(self, scope: str, approval_ref: str) -> dict[str, object]:
-        """The approval as of now, as the published `approval-result` document."""
+    def read(
+        self, scope: str, approval_ref: str, generation: int = CONTRACT_GENERATION
+    ) -> dict[str, object]:
+        """The approval as of now, as the published `approval-result` document.
+
+        Answered in `generation`, the generation of the request that asked
+        (article 13).
+        """
         store = self._store()
-        return self._kept(store, scope, approval_ref).to_document(
-            store.clock(), CONTRACT_GENERATION
-        )
+        return self._kept(store, scope, approval_ref).to_document(store.clock(), generation)
 
     def resolve(
         self, approval_ref: str, document: Mapping[str, object], *, person: str
@@ -215,6 +240,12 @@ class ApprovalRoutes:
         answered `approval_resolved`. A reference the sweep forgot between the
         read and the write is `approval_unknown`, as a read of it would say.
         """
+        generation = _generation_of(document)
+        # The surface holds the body to this schema before it calls here; an
+        # act composed in process has nothing in front of it, so the route
+        # holds it too, as the decision service holds every ask (article 13).
+        if (complaint := refused_by(document, _RESOLVE_SCHEMA, generation)) is not None:
+            raise ResolutionMalformed(complaint)
         store = self._store()
         provider = self._provider()
         asked = self._act_names(document, approval_ref)
@@ -276,7 +307,7 @@ class ApprovalRoutes:
             raise ApprovalProviderUnavailable(
                 f"the approval provider could not answer, so no act was applied: {unavailable}"
             ) from unavailable
-        return self.read(scope, approval_ref)
+        return self.read(scope, approval_ref, generation)
 
     def _act_names(self, document: Mapping[str, object], approval_ref: str) -> _Act:
         """The act this body describes, held against the route that carried it.

@@ -391,3 +391,55 @@ def test_a_grant_that_cannot_be_held_still_lets_the_allowed_effect_run(
     assert ran == [True, True]
     assert stream.closed
     assert len(client.asks) == 2
+
+
+# -- a daemon of an earlier release ---------------------------------------------------
+
+
+#: What a daemon of 0.3.3 answers a request of generation 2.
+_OLDER = {
+    "code": "generation_unsupported",
+    "contract_generation": 1,
+    "message": "contract_generation is not supported",
+    "retryable": False,
+}
+
+
+def _interpreted(status: int, document: dict[str, object]) -> object:
+    """What the client a boundary holds makes of one answer, read off no socket."""
+    from sayfirst_contract.binding.http_unix_socket.client import SocketClient
+    from sayfirst_contract.decisions import read_decision
+
+    client = SocketClient("/nonexistent/sayfirst.sock", expected_uid=0)
+    return client._interpret(status, document, read_decision)
+
+
+def test_a_daemon_of_an_earlier_release_is_a_question_that_could_not_be_asked() -> None:
+    """Article 13: the program is told « could not ask », with the code that says why.
+
+    It is not a refusal of the question: no daemon answered it in a generation
+    this boundary speaks. The code travels with the outcome, so a launcher can
+    tell this one apart and say what to do about it.
+    """
+    result = _interpreted(409, _OLDER)
+    boundary = Boundary(client=_ClientAnswering(result), principal_reference="user:test")
+    with pytest.raises(CouldNotAsk) as raised, boundary.request("example.effect", {}):
+        pytest.fail("the body ran on a non-allow")
+    assert not isinstance(raised.value, AskRefused)
+    assert raised.value.problem_code == "generation_unsupported"
+    assert "generation_unsupported" in raised.value.detail
+
+
+@pytest.mark.parametrize("code", ["policy_unavailable", "request_malformed"])
+def test_an_outcome_names_the_far_ends_words_escaped_and_bounded(code: str) -> None:
+    """The far end's prose reaches the program's traceback without its control characters."""
+    hostile = "QZXV\x1b[2J‮" + "x" * 5000
+    problem = Problem(ProblemCode(code), hostile, False, 2)
+    result = Refused(problem) if problem_class(code) == "refused" else CouldNotAskResult(problem)
+    boundary = Boundary(client=_ClientAnswering(result), principal_reference="user:test")
+    with pytest.raises((AskRefused, CouldNotAsk)) as raised, boundary.request("example.effect", {}):
+        pytest.fail("the body ran on a non-allow")
+    shown = str(raised.value)
+    assert "\x1b" not in shown and "‮" not in shown
+    assert len(shown) < 400
+    assert raised.value.problem_code == code  # type: ignore[union-attr]

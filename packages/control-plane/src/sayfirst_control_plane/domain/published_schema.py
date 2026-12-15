@@ -54,7 +54,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from sayfirst_contract.artifacts import domain_schema
+from sayfirst_contract.artifacts import FROZEN_GENERATIONS, current_generation, domain_schema
+from sayfirst_contract.problems import printable_member
 
 #: Keywords that assert something, and are held.
 _ASSERTIONS: Final[frozenset[str]] = frozenset(
@@ -115,16 +116,22 @@ class UnheldSchemaKeyword(NotImplementedError):
     """A published schema asserts something this checker does not hold."""
 
 
-def _resolve(schema: Mapping[str, object]) -> Mapping[str, object]:
+def _resolve(schema: Mapping[str, object], generation: int | None) -> Mapping[str, object]:
+    """`schema`, or the published schema its `$ref` names in the same generation.
+
+    A reference is read in the generation of the schema that makes it: each
+    generation is one tree, and a schema of one generation that resolved a
+    reference in another would be a schema nobody published (article 13).
+    """
     reference = schema.get("$ref")
     if not isinstance(reference, str):
         return schema
     if not reference.endswith(".schema.json") or "/" in reference:
         raise UnheldSchemaKeyword(f"$ref {reference!r} is not a published domain schema")
-    return _resolve(domain_schema(reference.removesuffix(".schema.json")))
+    return _resolve(domain_schema(reference.removesuffix(".schema.json"), generation), generation)
 
 
-def _audit(schema: Mapping[str, object], where: str) -> None:
+def _audit(schema: Mapping[str, object], where: str, generation: int | None = None) -> None:
     """Refuse a schema asserting anything this checker does not hold."""
     for keyword in schema:
         if keyword in _ANNOTATIONS or keyword in _ASSERTIONS:
@@ -143,16 +150,16 @@ def _audit(schema: Mapping[str, object], where: str) -> None:
         beside = {keyword for keyword in schema if keyword in _ASSERTIONS} - {"$ref"}
         if beside:
             raise UnheldSchemaKeyword(f"{where}: {sorted(beside)} beside a $ref is not held")
-        _audit(_resolve(schema), where)
+        _audit(_resolve(schema, generation), where, generation)
         return
     properties = schema.get("properties") or {}
     assert isinstance(properties, Mapping)
     for member, subschema in properties.items():
         assert isinstance(subschema, Mapping)
-        _audit(subschema, f"{where}.{member}")
+        _audit(subschema, f"{where}.{member}", generation)
     items = schema.get("items")
     if isinstance(items, Mapping):
-        _audit(items, f"{where}[]")
+        _audit(items, f"{where}[]", generation)
     extra = schema.get("additionalProperties", True)
     if extra not in (True, False):
         raise UnheldSchemaKeyword(f"{where}: a schema for additionalProperties is not held")
@@ -217,7 +224,9 @@ def _matches_type(declared: object, value: object) -> bool:
             # with a zero fractional part and `2.0` on the wire is the integer
             # 2. Reading the keyword as Python's `int` refused a request a
             # client generated from the published contract may send.
-            if _is_number(value) and float(value).is_integer():
+            # An `int` is integral whatever its size; converting one of four
+            # hundred digits to a float to ask would overflow instead.
+            if _is_number(value) and (isinstance(value, int) or float(value).is_integer()):
                 return True
             continue
         # A boolean is never a number here, because the schemas that publish
@@ -253,9 +262,11 @@ def _identity(value: object) -> object:
     raise UnheldSchemaKeyword(f"{type(value).__name__} is not a JSON value")
 
 
-def _refuse(schema: Mapping[str, object], value: object, where: str) -> str | None:
+def _refuse(
+    schema: Mapping[str, object], value: object, where: str, generation: int | None = None
+) -> str | None:
     """Say why the published schema refuses `value`, or `None` if it does not."""
-    schema = _resolve(schema)
+    schema = _resolve(schema, generation)
     declared = schema.get("type")
     if declared is not None and not _matches_type(declared, value):
         return f"{where} is not of type {declared if isinstance(declared, str) else ' or '.join(declared)}"  # noqa: E501
@@ -279,9 +290,9 @@ def _refuse(schema: Mapping[str, object], value: object, where: str) -> str | No
         if _is_number(maximum) and value > maximum:  # type: ignore[operator]
             return f"{where} is above the published maximum"
     if isinstance(value, list):
-        return _refuse_array(schema, value, where)
+        return _refuse_array(schema, value, where, generation)
     if isinstance(value, Mapping):
-        return _refuse_object(schema, value, where)
+        return _refuse_object(schema, value, where, generation)
     return None
 
 
@@ -322,7 +333,9 @@ def _refuse_bytes(schema: Mapping[str, object], value: str, where: str) -> str |
     return None
 
 
-def _refuse_array(schema: Mapping[str, object], value: list[object], where: str) -> str | None:
+def _refuse_array(
+    schema: Mapping[str, object], value: list[object], where: str, generation: int | None
+) -> str | None:
     fewest, most = schema.get("minItems"), schema.get("maxItems")
     if isinstance(fewest, int) and len(value) < fewest:
         return f"{where} has fewer items than the published minimum"
@@ -334,14 +347,17 @@ def _refuse_array(schema: Mapping[str, object], value: list[object], where: str)
     items = schema.get("items")
     if isinstance(items, Mapping):
         for index, item in enumerate(value):
-            complaint = _refuse(items, item, f"{where}[{index}]")
+            complaint = _refuse(items, item, f"{where}[{index}]", generation)
             if complaint is not None:
                 return complaint
     return None
 
 
 def _refuse_object(
-    schema: Mapping[str, object], value: Mapping[str, object], where: str
+    schema: Mapping[str, object],
+    value: Mapping[str, object],
+    where: str,
+    generation: int | None,
 ) -> str | None:
     properties = schema.get("properties") or {}
     assert isinstance(properties, Mapping)
@@ -353,15 +369,19 @@ def _refuse_object(
     if schema.get("additionalProperties") is False:
         for member in value:
             if member not in properties:
+                # The name is the caller's, so it is repeated escaped.
+                shown = printable_member(str(member))
                 return (
-                    f"{where}.{member} is not a member of this generation"
+                    f"{where}.{shown} is not a member of this generation"
                     if where
-                    else f"{member} is not a member of this generation"
+                    else f"{shown} is not a member of this generation"
                 )
     for member, item in value.items():
         subschema = properties.get(member)
         if isinstance(subschema, Mapping):
-            complaint = _refuse(subschema, item, f"{where}.{member}" if where else member)
+            complaint = _refuse(
+                subschema, item, f"{where}.{member}" if where else member, generation
+            )
             if complaint is not None:
                 return complaint
     return None
@@ -386,15 +406,24 @@ def is_published_integer(value: object) -> bool:
     return _matches_type("integer", value)
 
 
-def refused_by(document: Mapping[str, object], schema_name: str) -> str | None:
-    """Say why the published schema `schema_name` refuses `document`, or `None`."""
-    schema = domain_schema(schema_name)
-    _audit(schema, schema_name)
-    return _refuse(schema, document, "")
+def refused_by(
+    document: Mapping[str, object], schema_name: str, generation: int | None = None
+) -> str | None:
+    """Say why the published schema `schema_name` refuses `document`, or `None`.
+
+    The schema is the one the generation `generation` publishes, and the
+    current generation's when it names none: a request is held to the contract
+    of the generation it declared, never to another one's (article 13).
+    """
+    schema = domain_schema(schema_name, generation)
+    _audit(schema, schema_name, generation)
+    return _refuse(schema, document, "", generation)
 
 
-#: Audited at import, so a published schema this checker cannot hold stops the
-#: daemon from starting rather than passing one request through unchecked.
-for _name in ("decision-ask-request", "approval-resolve-request"):
-    _audit(domain_schema(_name), _name)
-del _name
+#: Audited at import, in every generation this distribution publishes, so a
+#: published schema this checker cannot hold stops the daemon from starting
+#: rather than passing one request through unchecked.
+for _generation in (current_generation(), *sorted(FROZEN_GENERATIONS)):
+    for _name in ("decision-ask-request", "approval-resolve-request"):
+        _audit(domain_schema(_name, _generation), _name, _generation)
+del _generation, _name

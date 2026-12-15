@@ -33,6 +33,7 @@ import pytest
 from sayfirst_contract.binding.http_unix_socket.client import SocketClient
 from sayfirst_contract.client import CouldNotAsk
 from sayfirst_contract.decisions import DecisionAsk, Outcome
+from sayfirst_contract.generation import CONTRACT_GENERATION
 from sayfirst_contract.grants import GrantEndReason, GrantSignal, GrantSignalKind
 from sayfirst_contract.problems import ProblemCode
 
@@ -59,7 +60,7 @@ GRANT = {
 
 def _decision(*, outcome: str = "allow", grant: dict[str, object] | None = None) -> dict:
     document: dict[str, object] = {
-        "contract_generation": 1,
+        "contract_generation": CONTRACT_GENERATION,
         "authority": "control-plane",
         "decision_ref": "dec-1",
         "scope": "local",
@@ -78,7 +79,7 @@ def _decision(*, outcome: str = "allow", grant: dict[str, object] | None = None)
 
 def _signal(kind: str, at: str, reason: str | None = None) -> dict:
     document: dict[str, object] = {
-        "contract_generation": 1,
+        "contract_generation": CONTRACT_GENERATION,
         "kind": kind,
         "grant_id": "g-1",
         "policy_version": VERSION if reason is None else LATER,
@@ -339,7 +340,7 @@ def test_a_signal_document_round_trips(socket_path: Path) -> None:
         policy_version=VERSION,
         at="2026-09-14T12:00:20+00:00",
         reason=GrantEndReason.EXPIRED,
-        contract_generation=1,
+        contract_generation=CONTRACT_GENERATION,
     )
     assert GrantSignal.from_document(original.to_document()) == original
 
@@ -349,7 +350,7 @@ def test_reading_a_signal_of_an_unknown_kind_is_refused_not_guessed(socket_path:
     with pytest.raises(ValueError):
         GrantSignal.from_document(
             {
-                "contract_generation": 1,
+                "contract_generation": CONTRACT_GENERATION,
                 "kind": "invented_kind",
                 "grant_id": "g-1",
                 "policy_version": VERSION,

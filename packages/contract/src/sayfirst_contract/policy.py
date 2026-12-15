@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Self
 
-from .values import Unknown, read_enum
+from .values import Unknown, read_enum, read_generation
 
 
 class ProjectionStep(StrEnum):
@@ -61,7 +61,7 @@ class PolicyStatus:
                 policy_version=(projected_version if isinstance(projected_version, str) else None),
                 in_step=read_enum(ProjectionStep, projected["in_step"]),
             ),
-            contract_generation=int(document["contract_generation"]),
+            contract_generation=read_generation(document["contract_generation"]),
             extra={key: value for key, value in document.items() if key not in defined},
         )
 

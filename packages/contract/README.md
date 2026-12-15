@@ -1,8 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # `sayfirst` contract
 
-This distribution publishes generation 1 of the transport-neutral domain
-contract and its generated HTTP-over-Unix-socket binding. It has no runtime
+This distribution publishes generation 2 of the transport-neutral domain
+contract and its generated HTTP-over-Unix-socket binding, and keeps
+generation 1, deprecated, as the frozen tree it was published as
+(`_contracts/generations/1/`). It has no runtime
 dependencies. The scriptable fake is available only through the `stub` extra.
 
 ## Scenarios
@@ -12,6 +14,8 @@ dependencies. The scriptable fake is available only through the `stub` extra.
 | Scenario | Binds | Article | Expected |
 |---|---|---:|---|
 | `allow` | both | 1 | `grant=present`, `outcome=allow`, `reason=policy_allows` |
+| `correlation_refused` | both | 13 | `problem=request_malformed`, `result=refused` |
+| `delegation_refused` | both | 13 | `problem=request_malformed`, `result=refused` |
 | `deny` | both | 1 | `outcome=deny`, `reason=policy_denies` |
 | `grant_expired_by_lifetime` | client | 10 | `grant=present`, `grant_use=expired`, `outcome=allow`, `reason=policy_allows` |
 | `grant_hit_within_lifetime` | client | 10 | `grant=present`, `grant_use=hit`, `outcome=allow`, `reason=policy_allows` |
@@ -22,6 +26,7 @@ dependencies. The scriptable fake is available only through the `stub` extra.
 | `no_grant_on_deny` | both | 10 | `grant=absent`, `outcome=deny`, `reason=policy_denies` |
 | `no_grant_without_signal_channel` | both | 10 | `grant=absent`, `outcome=allow`, `reason=policy_allows` |
 | `policy_unavailable_is_could_not_ask` | both | 1 | `grant=absent`, `problem=policy_unavailable`, `result=could_not_ask` |
+| `reason_refused` | both | 13 | `outcome=suspend`, `reason=policy_requires_review`, `state=pending`, `resolution.problem=request_malformed`, `resolution.result=refused` |
 | `review_approve` | both | 12 | `outcome=suspend`, `reason=policy_requires_review`, `state=approved`, `after_resolution.outcome=allow`, `after_resolution.reason=approval_granted` |
 | `review_expire` | both | 12 | `outcome=suspend`, `reason=policy_requires_review`, `state=expired` |
 | `review_reject` | both | 12 | `outcome=suspend`, `reason=policy_requires_review`, `state=rejected`, `after_resolution.outcome=deny`, `after_resolution.reason=approval_rejected` |

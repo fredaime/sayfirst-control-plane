@@ -10,9 +10,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from .artifacts import artifact, domain_schema
+from .artifacts import artifact, current_generation, domain_schema
 from .decisions import DecisionAsk
 from .grants import GrantUse
+from .problems import ProblemCode
+from .whoami import Delegation, DelegationOutOfBounds
 
 
 class ContractDefect(ValueError):
@@ -90,6 +92,12 @@ class Then:
     #: re-ask those reasons were published with nothing to be replayed against
     #: (article 13).
     expect_after_resolution: Mapping[str, object] | None = None
+    #: The `reason` the act carries, or `None` where it carries none.
+    reason: str | None = None
+    #: What the act itself is answered — `result` and `problem` — where the
+    #: scenario asserts it: a refused act leaves the wait as it was, and the
+    #: state alone would not say whether the act was refused or never sent.
+    expect_resolution: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +110,12 @@ class Scenario:
     expect: Expect
     then: Then | None
     raw: Mapping[str, object]
+    #: The generation whose scenario set this scenario belongs to, and so the
+    #: generation a client replaying it speaks: each published generation
+    #: carries its own set, and a scenario is the arbiter of that generation
+    #: only (article 13). `None` for a set read from a file outside the
+    #: distribution, which belongs to no generation this distribution names.
+    generation: int | None = None
 
     def binds_server(self) -> bool:
         return self.binds in (Binds.SERVER, Binds.BOTH)
@@ -119,7 +133,50 @@ def _grant_use(name: str, value: object) -> str | None:
     return value
 
 
-def _parse_scenario(name: str, raw: object) -> Scenario:
+def _resolution(name: str, value: object) -> Mapping[str, object] | None:
+    """What a scenario says its act is answered, in the one shape a replay observes.
+
+    A replay observes a refused or unanswered act as its `result` and its
+    published `problem`, and nothing else; a scenario naming anything else
+    could never be matched or never be failed, which is a fixture that proves
+    nothing (article 9).
+    """
+    if value is None:
+        return None
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"result", "problem"}
+        or value["result"] not in {"refused", "could_not_ask"}
+        or not isinstance(value["problem"], str)
+        or value["problem"] not in {code.value for code in ProblemCode}
+    ):
+        raise ContractDefect(f"scenario {name!r} expects an invalid act resolution")
+    return dict(value)
+
+
+def _delegation(name: str, value: object) -> Delegation | None:
+    """The declaration a scenario's ask carries, read for its shape alone.
+
+    The shape and the byte bounds every generation shares are held here; what a
+    generation's own schema refuses in it is the server's to refuse, which is
+    what a scenario scripting one asserts.
+    """
+    if value is None:
+        return None
+    try:
+        read = Delegation.from_request_member(value)
+    except DelegationOutOfBounds as error:
+        raise ContractDefect(
+            f"scenario {name!r} declares a delegation out of bounds: {error}"
+        ) from error
+    assert read is not None and isinstance(value, Mapping)
+    status = value.get("status", read.status)
+    if not isinstance(status, str):
+        raise ContractDefect(f"scenario {name!r} declares a delegation status that is no string")
+    return Delegation(status, read.chain)
+
+
+def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Scenario:
     if not isinstance(raw, dict):
         raise ContractDefect(f"scenario {name!r} must be an object")
     required = {"binds", "article", "given", "ask", "expect"}
@@ -155,6 +212,7 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
         "scope",
         "arguments_digest",
         "correlation",
+        "delegation",
     }
     if unknown_ask:
         raise ContractDefect(f"scenario {name!r} ask has unknown members {sorted(unknown_ask)!r}")
@@ -195,7 +253,7 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
             )
         # A scripted answer names published response members and nothing else;
         # an unknown *value* stays legal, since a client must read it as unknown.
-        answered = domain_schema("decision-result")["properties"]
+        answered = domain_schema("decision-result", generation)["properties"]
         unknown_answers = set(server_raw["answers"]) - set(answered)
         if unknown_answers:
             raise ContractDefect(
@@ -212,16 +270,20 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
     if then_raw is not None:
         if (
             not isinstance(then_raw, dict)
-            or set(then_raw) - {"resolve", "expect"}
+            or set(then_raw) - {"resolve", "reason", "expect"}
             or not isinstance(then_raw.get("expect"), dict)
-            or set(then_raw["expect"]) - {"state", "after_resolution"}
+            or set(then_raw["expect"]) - {"state", "after_resolution", "resolution"}
+            or not isinstance(then_raw.get("reason", ""), str)
         ):
             raise ContractDefect(f"scenario {name!r} has an invalid then section")
         then = Then(
             then_raw["resolve"],
             then_raw["expect"]["state"],
             then_raw["expect"].get("after_resolution"),
+            then_raw.get("reason"),
+            _resolution(name, then_raw["expect"].get("resolution")),
         )
+    delegation = _delegation(name, ask_raw.get("delegation"))
     scenario = Scenario(
         name=name,
         binds=Binds(raw["binds"]),
@@ -251,6 +313,7 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
             scope=str(ask_raw.get("scope", "local")),
             arguments_digest=ask_raw.get("arguments_digest"),
             correlation=ask_raw.get("correlation"),
+            delegation=delegation,
         ),
         expect=Expect(
             outcome=expect_raw.get("outcome"),
@@ -264,28 +327,44 @@ def _parse_scenario(name: str, raw: object) -> Scenario:
         ),
         then=then,
         raw=raw,
+        generation=generation,
     )
     if not scenario.expect.members():
         raise ContractDefect(f"scenario {name!r} must assert at least one observable")
     return scenario
 
 
-def load_scenarios(path: Path | None = None) -> Mapping[str, Scenario]:
-    """Load the shipped scenarios, refusing any entry that omits its binding."""
-    raw = (
-        path.read_text(encoding="utf-8")
-        if path is not None
-        else artifact("domain", "golden-scenarios.json").read_text(encoding="utf-8")
-    )
+def load_scenarios(
+    path: Path | None = None, *, generation: int | None = None
+) -> Mapping[str, Scenario]:
+    """Load the shipped scenarios, refusing any entry that omits its binding.
+
+    Each published generation carries its own set; `generation` names which,
+    and the current one is read when it names none.
+    """
+    if path is not None:
+        raw = path.read_text(encoding="utf-8")
+    else:
+        if generation is None:
+            generation = current_generation()
+        raw = artifact("domain", "golden-scenarios.json", generation=generation).read_text(
+            encoding="utf-8"
+        )
     document = json.loads(raw)
     if not isinstance(document, dict) or not isinstance(document.get("scenarios"), dict):
         raise ContractDefect("scenario document must contain a scenarios object")
-    return {name: _parse_scenario(name, value) for name, value in document["scenarios"].items()}
+    return {
+        name: _parse_scenario(name, value, generation)
+        for name, value in document["scenarios"].items()
+    }
 
 
 def schema_examples() -> Mapping[str, Mapping[str, object]]:
-    """Representative documents used to exercise every published schema."""
-    generation = 1
+    """Representative documents used to exercise every published schema.
+
+    In the current generation, whose schemas they are read against.
+    """
+    generation = current_generation()
     instant = "2026-09-04T00:00:00+00:00"
     digest = "sha256:" + "0" * 64
     return {
@@ -470,7 +549,7 @@ def schema_examples() -> Mapping[str, Mapping[str, object]]:
             "grades": [{"connection_id": "connection-1", "grade": "unverified"}],
         },
         "evidence-page-result": {
-            "contract_version": "1",
+            "contract_version": str(generation),
             "scope": "local",
             "from_sequence": 1,
             "to_sequence": None,
@@ -492,7 +571,7 @@ def schema_examples() -> Mapping[str, Mapping[str, object]]:
             "next_from": None,
         },
         "evidence-export-result": {
-            "contract_version": "1",
+            "contract_version": str(generation),
             "scope": "local",
             "from_sequence": 1,
             "to_sequence": None,

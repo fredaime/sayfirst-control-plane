@@ -9,6 +9,7 @@ from sayfirst_contract.approvals import ApprovalResolution, ApprovalState, Resol
 from sayfirst_contract.artifacts import load_json
 from sayfirst_contract.client import Answered, CouldNotAsk, Refused
 from sayfirst_contract.evidence import ChainCondition, entry_verifies, verify_chain
+from sayfirst_contract.generation import CONTRACT_GENERATION
 from sayfirst_contract.golden import Expect, load_scenarios
 from sayfirst_contract.problems import ProblemCode, problem_class
 from sayfirst_contract.replay import Side, Verdict, replay
@@ -30,18 +31,23 @@ def test_the_stub_answers_only_outcomes_of_this_generation() -> None:
             assert isinstance(result, CouldNotAsk)
             assert result.problem.code is ProblemCode.POLICY_UNAVAILABLE
             continue
+        if scenario.expect.result == "refused":
+            # The ask itself is outside the published request schema.
+            assert isinstance(result, Refused), scenario.name
+            assert result.problem.code.value == scenario.expect.problem
+            continue
         assert isinstance(result, Answered)
-        assert result.contract_generation == 1
-        assert result.value.contract_generation == 1
+        assert result.contract_generation == CONTRACT_GENERATION
+        assert result.value.contract_generation == CONTRACT_GENERATION
         assert result.value.outcome.value in {"allow", "deny", "suspend"}
         if result.value.approval_ref is not None:
             approval = stub.read_approval(result.value.scope, result.value.approval_ref)
             assert isinstance(approval, Answered)
-            assert approval.value.contract_generation == 1
+            assert approval.value.contract_generation == CONTRACT_GENERATION
             assert approval.value.state is not ApprovalState.UNKNOWN
     status = Stub("allow").read_status()
     assert isinstance(status, Answered)
-    assert status.value.contract_generation == 1
+    assert status.value.contract_generation == CONTRACT_GENERATION
     refusal = Stub("allow").read_approval("local", "not-present")
     assert isinstance(refusal, Refused)
     assert registry[refusal.problem.code.value]["origin"] == "server"
@@ -164,7 +170,11 @@ def test_the_stub_pairs_outcome_and_reason() -> None:
         "suspend": {"policy_requires_review"},
     }
     for scenario in load_scenarios().values():
-        if scenario.binds_server() and not scenario.given.policy_unavailable:
+        if (
+            scenario.binds_server()
+            and not scenario.given.policy_unavailable
+            and scenario.expect.result is None
+        ):
             result = Stub(scenario.name).ask_decision(scenario.ask)
             assert isinstance(result, Answered)
             assert result.value.reason.value in allowed[result.value.outcome.value]

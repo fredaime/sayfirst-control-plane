@@ -4,14 +4,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cache
 from types import MappingProxyType
 from typing import Final, Literal, cast
 
 from .artifacts import load_json
-from .values import Unknown, read_enum
+from .values import EXCERPT_LIMIT, Unknown, printable_excerpt, printable_text, read_enum
 
 REFUSED: Final[str] = "refused"
 COULD_NOT_ASK: Final[str] = "could_not_ask"
@@ -169,6 +169,82 @@ def problem_retryable(code: ProblemCode) -> bool | None:
     if not isinstance(entry, Mapping) or entry.get("retryable") not in {True, False, None}:
         raise ValueError(f"problem code {code.value!r} lacks valid retryability")
     return cast(bool | None, entry["retryable"])
+
+
+ADMISSION_REFUSALS: Final[frozenset[ProblemCode]] = frozenset(
+    {
+        ProblemCode.PEER_NOT_ADMITTED,
+        ProblemCode.PEER_UID_UNMAPPED,
+        ProblemCode.PEER_CREDENTIAL_UNAVAILABLE,
+        ProblemCode.PRINCIPAL_GROUPS_UNAVAILABLE,
+    }
+)
+"""The refusals a server gives a connection before it reads the request.
+
+A daemon that serves several generations has read no generation when it
+refuses a peer it does not admit, and it never reads the body of such a peer,
+so it stamps the refusal with the oldest generation it serves: a client of
+that generation reads it exactly as it always has. A client of a later
+generation accepts one of these codes stamped with any generation it knows
+and reports it with its own reason; every other answer must still echo the
+generation the client asked in (article 13)."""
+
+
+def is_admission_refusal(problem: Problem, generation: object) -> bool:
+    """Whether `problem` is an admission refusal stamped with a known generation."""
+    from .generation import SUPPORTED_GENERATIONS
+
+    return (
+        problem.code in ADMISSION_REFUSALS
+        and isinstance(generation, int)
+        and not isinstance(generation, bool)
+        and generation in SUPPORTED_GENERATIONS
+    )
+
+
+def carried_problem(document: object) -> str:
+    """What a refusal in another generation said it was, as a clause to append.
+
+    A client that cannot read an answer of another generation does not act on
+    it, but the code it carried is still the best thing a person can be shown
+    about why — the far end may have refused before it read the generation at
+    all. Repeated escaped, since it comes from the far end. Empty when there is
+    no code to repeat.
+    """
+    if not isinstance(document, Mapping):
+        return ""
+    code = document.get("code")
+    if not isinstance(code, str) or not code:
+        return ""
+    if len(code) > EXCERPT_LIMIT:
+        return f"; it carried the problem {printable_excerpt(code)}"
+    return f"; it carried the problem {printable_member(code)}"
+
+
+def far_end_generation_refusal(problem: Problem) -> Problem:
+    """The far end's own `generation_unsupported`, its message escaped and bounded.
+
+    It is the far end's answer about the generation only when it comes in the
+    generation the request spoke; each client checks that before this. Its
+    message is the far end's prose, and is what a person is shown about why
+    nothing was asked, so it reaches them escaped and bounded.
+    """
+    if problem.code is not ProblemCode.GENERATION_UNSUPPORTED:
+        return problem
+    return replace(problem, message=printable_text(problem.message))
+
+
+def printable_member(name: str) -> str:
+    """A request member's name as a refusal may repeat it to the caller.
+
+    A name in visible ASCII is repeated as it is, which is every name a
+    generation defines. Any other is repeated escaped, so a refusal never
+    carries a control character or a directional mark a caller chose into the
+    reader's terminal; it is still named, so the caller can find it.
+    """
+    if name and all("!" <= character <= "~" for character in name):
+        return name
+    return ascii(name)
 
 
 def read_problem(document: Mapping[str, object]) -> Problem:

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from sayfirst_contract.decisions import DecisionAsk, Outcome, Reason
+from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
 
 from .foreign import core_owned
 
@@ -115,10 +116,27 @@ class PolicyInvalid:
 
 @dataclass(frozen=True)
 class DecisionQuestion:
-    """A generation-one ask plus the principal established from the connection."""
+    """An ask plus the principal established from the connection.
+
+    `generation` is the contract generation the ask was made in. The answer is
+    given in that generation and the record of the decision is stamped with it
+    (article 13); a question composed in process, with no request behind it,
+    is asked in the generation this distribution pins.
+    """
 
     ask: DecisionAsk
     principal: Principal
+    generation: int = CONTRACT_GENERATION
+
+    def __post_init__(self) -> None:
+        generation = self.generation
+        if isinstance(generation, bool) or not isinstance(generation, int):
+            raise TypeError(f"a contract generation is an integer, not {generation!r}")
+        if generation not in SUPPORTED_GENERATIONS:
+            raise ValueError(
+                f"contract generation {generation} is not one this distribution serves "
+                f"({', '.join(str(item) for item in SUPPORTED_GENERATIONS)})"
+            )
 
 
 @dataclass(frozen=True)

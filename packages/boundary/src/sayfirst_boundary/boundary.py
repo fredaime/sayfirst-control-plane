@@ -27,12 +27,22 @@ from typing import Protocol
 from sayfirst_contract.client import Answered, Refused
 from sayfirst_contract.client import CouldNotAsk as CouldNotAskResult
 from sayfirst_contract.decisions import Decision, DecisionAsk, Outcome
+from sayfirst_contract.values import printable_text
 
 from .cache import GrantStore
 from .digest import arguments_digest
 from .errors import AskRefused, CouldNotAsk, Denied, Suspended
 from .evidence import OutcomeLog
 from .signals import SignalReader
+
+
+def _code(value: object) -> str:
+    """A published value's spelling: the member's value, or what an unknown one carried."""
+    spelled = getattr(value, "value", None)
+    if isinstance(spelled, str):
+        return spelled
+    raw = getattr(value, "raw", None)
+    return raw if isinstance(raw, str) else str(value)
 
 
 class _Client(Protocol):
@@ -135,17 +145,21 @@ class Boundary:
     def _ask(self, ask: DecisionAsk) -> str:
         """Put the question, raise anything that is not an allow, cache what is."""
         result, stream = self._client.hold_decision(ask)
+        # What the far end said is prose a program's traceback will print, so
+        # it is repeated escaped and bounded: the daemon's own words are
+        # visible ASCII and pass through as they are.
         if isinstance(result, Refused):
             raise AskRefused(
-                problem_code=str(result.problem.code),
-                detail=str(result.problem.message),
+                problem_code=printable_text(_code(result.problem.code)),
+                detail=printable_text(str(result.problem.message)),
             )
         if isinstance(result, CouldNotAskResult):
             # The contract already says whether asking again could help, so the
             # boundary reports that rather than deciding for itself.
             raise CouldNotAsk(
-                detail=str(result.problem.message),
+                detail=printable_text(str(result.problem.message)),
                 retryable=result.problem.retryable,
+                problem_code=printable_text(_code(result.problem.code)),
             )
         if not isinstance(result, Answered):
             raise CouldNotAsk(detail="the answer could not be read", retryable=False)
@@ -153,16 +167,16 @@ class Boundary:
         if decision.outcome is Outcome.DENY:
             self._close(stream)
             raise Denied(
-                decision_ref=decision.decision_ref,
-                capability=decision.capability,
-                reason=str(decision.reason),
+                decision_ref=printable_text(decision.decision_ref),
+                capability=printable_text(decision.capability),
+                reason=printable_text(_code(decision.reason)),
             )
         if decision.outcome is Outcome.SUSPEND:
             self._close(stream)
             raise Suspended(
-                approval_ref=str(decision.approval_ref),
-                decision_ref=decision.decision_ref,
-                capability=decision.capability,
+                approval_ref=printable_text(str(decision.approval_ref)),
+                decision_ref=printable_text(decision.decision_ref),
+                capability=printable_text(decision.capability),
             )
         if self._hold_grants and stream is not None and getattr(stream, "grant", None) is not None:
             try:

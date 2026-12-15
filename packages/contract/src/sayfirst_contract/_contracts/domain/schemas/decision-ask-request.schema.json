@@ -18,7 +18,9 @@
       "type": "integer"
     },
     "correlation": {
+      "description": "An identifier the boundary chose, in visible ASCII only: generation 2 refuses a space, a control character or any character outside U+0021 to U+007E.",
       "maxLength": 128,
+      "pattern": "^[!-~]*$",
       "type": "string"
     },
     "delegation": {
@@ -27,7 +29,7 @@
     "scope": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
       "type": "string"
     }
   },
@@ -37,6 +39,6 @@
   ],
   "title": "Decision ask request",
   "type": "object",
-  "x-contract-generation": 1,
+  "x-contract-generation": 2,
   "x-spdx-license-identifier": "Apache-2.0"
 }

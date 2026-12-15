@@ -118,7 +118,9 @@ class EvidenceReads:
         page_size: int = PAGE_BOUND,
         connection: EvidenceConnection | None = None,
         principal: Principal | None = None,
+        generation: int = CONTRACT_GENERATION,
     ) -> dict[str, object]:
+        """One page of a scope's chain, in the generation the read asked in (article 13)."""
         actual_scope = _scope(scope)
         if from_sequence < 1 or not 1 <= page_size <= PAGE_BOUND:
             raise EvidenceRangeInvalid("evidence range is invalid")
@@ -151,7 +153,7 @@ class EvidenceReads:
             unreadable_at=unreadable,
         )
         return {
-            "contract_version": str(CONTRACT_GENERATION),
+            "contract_version": str(generation),
             "scope": actual_scope,
             "from_sequence": from_sequence,
             "to_sequence": verdict.to_sequence,
@@ -168,7 +170,14 @@ class EvidenceReads:
         to_sequence: int | None = None,
         connection: EvidenceConnection | None = None,
         principal: Principal | None = None,
+        generation: int = CONTRACT_GENERATION,
     ) -> dict[str, object]:
+        """One bounded bundle, in the generation the read asked in (article 13).
+
+        `contract_version` is one of the members a bundle's digest covers, so it
+        is set before the digest is taken; a verifier recomputes the digest
+        from the bundle's own member and compares it with nothing else.
+        """
         actual_scope = _scope(scope)
         if from_sequence < 1 or (to_sequence is not None and to_sequence < from_sequence):
             raise EvidenceRangeInvalid("evidence range is invalid")
@@ -199,6 +208,7 @@ class EvidenceReads:
                 next_from,
                 grades_before,
                 context,
+                generation,
                 unreadable=unreadable,
             )
             if len(canonical_json(bundle)) <= EXPORT_BYTE_BOUND or not entries:
@@ -265,6 +275,7 @@ class EvidenceReads:
         next_from: int | None,
         grades_before: Mapping[str, Grade],
         context: tuple[EvidenceEntry, ...] = (),
+        generation: int = CONTRACT_GENERATION,
         *,
         unreadable: int | None = None,
     ) -> dict[str, object]:
@@ -284,7 +295,7 @@ class EvidenceReads:
             # an `absent` a verifier would then report as a missing version.
             raise EvidenceStoreUnavailable("the policy archive could not be read") from error
         bundle: dict[str, object] = {
-            "contract_version": str(CONTRACT_GENERATION),
+            "contract_version": str(generation),
             "scope": scope,
             "from_sequence": from_sequence,
             "to_sequence": verdict.to_sequence,

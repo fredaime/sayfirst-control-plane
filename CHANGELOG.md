@@ -100,6 +100,159 @@ that this file does not announce under its own release fails the packaging test.
   deeper than the JSON parser descends is read as the malformed line it is,
   like any other.
 
+## 0.4.0
+
+Contract generation 2. Upgrade the daemon first: it serves generations 2 and
+1, while a client of this release speaks generation 2 only and is answered
+`generation_unsupported` by a daemon of 0.3.3.
+
+- **Generation 2 is current, and generation 1 is deprecated in this release**
+  (since 2026-12-09, the date this tree was prepared: `deprecated_since` in
+  `generation.json` is to be moved to the publication date of 0.4.0 before
+  it is released, so that the six months do not start before the release).
+  The daemon keeps serving generation 1 until a release
+  that is at least 0.6.0 and is built at least six months after that date; an
+  installed daemon never withdraws it by itself. The tree generation 1 was
+  published as in 0.3.3 is kept byte for byte under
+  `_contracts/generations/1/` of `sayfirst-contract`, with its own
+  `digests.json`, whose digest the distribution pins and the build checks.
+  The check (`build_contract.py --check`, and the tests) names, without
+  raising, a pinned file that is a link even to identical bytes, a link or a
+  directory nothing pinned lives in (a `__pycache__` included), a missing or
+  unreadable `digests.json`, a file it may not read, and any tree beside the
+  frozen ones under `generations/`.
+  `domain_schema`, `load_scenarios` and the kit's validators take the
+  generation to read.
+- **Generation 2 bounds text a caller chooses**, on the two request schemas
+  and on the delegation schema they share: `correlation` is visible ASCII (`^[!-~]*$`); `reason` refuses every
+  control character (C0 with tab, carriage return and line feed, DEL and C1),
+  U+2028 and U+2029, U+061C, U+200E and U+200F, U+202A to U+202E, U+2066 to
+  U+206F (the isolates and the deprecated format characters after them) and
+  lone surrogates — U+200C and U+200D stay accepted; a declared delegation's
+  `kind`, `via`, `name` and `status` refuse the same characters, and its
+  `status` is at most 64 bytes. A refusal is `request_malformed`, names the
+  member and does not repeat the value, and nothing is written. The patterns
+  are published as `\u` escapes; no published artefact carries such a
+  character raw. No reader of a record is tightened: a decision, an entry, a
+  page or a bundle written with these characters stays readable in both
+  generations and verifies offline as before. One answer is: the delegation
+  schema is also the `delegation` member of `whoami-result`, so a reader of
+  generation 2 refuses there what a request may not carry. This daemon
+  answers `delegation: null` on every `whoami`, so no answer it gives is
+  refused by it.
+- **Golden scenarios of generation 2 script these refusals**:
+  `correlation_refused`, `delegation_refused` (an ask whose declared
+  delegation carries a refused character) and `reason_refused` (an act whose
+  `reason` carries one is `request_malformed`, and the wait stays
+  `pending`). A scenario's `ask` may declare a `delegation`, and its `then`
+  block may carry the act's `reason` and assert what the act is answered
+  (`resolution`). `DecisionAsk` carries an optional `delegation`. In process,
+  the decision service holds the whole ask document to the schema, and the
+  resolution route holds its body to the schema of the generation it
+  declares, as the socket surface already did in front of both.
+- **Every pattern generation 2 publishes compiles as ECMA-262 under the `u`
+  and `v` flags.** The two that left a `-` unescaped in a character class
+  (`^[A-Za-z0-9][A-Za-z0-9._\-]{0,127}$` and `^[a-z][a-z0-9_\-]*$`) spell it
+  `\-`; what they accept is unchanged, code point by code point. Generation
+  1 keeps its spelling.
+- **A request of generation 1 is accepted as it was, these characters
+  included, and recorded as generation 1.** So the daemon does not refuse
+  them from a client that declares generation 1, and it will not until
+  generation 1 is withdrawn; records written by 0.3.3 or under generation 1
+  keep them. Generation 2 protects clients that use it, not readers of what
+  others wrote: a program that displays these strings escapes them itself.
+- **A single line feed at the very end** of one of these strings is refused
+  too: the patterns are anchored as ECMA-262 reads them, and the daemon, the
+  kit and the fake all read `$` that way.
+- **Every answer is in the generation its request declared**: decisions and
+  their grant signals, the decision and approval reads, the resolution, the
+  policy status, the evidence page and export (`contract_version`) and the
+  problems refusing any of them. A decision read is answered in the
+  generation of the read, not of the ask it records. `/status` and `/whoami`
+  declare no generation and answer in generation 2, so `sayfirstd status`
+  and `whoami` of 0.3.3 cannot read a daemon of this release. A generation
+  neither 2 nor 1 is `generation_unsupported` (409), as before.
+- **A refusal given before the request's generation is known is in the
+  oldest generation served**, generation 1 for as long as it is served. For a
+  peer that is not admitted that is every refusal (`peer_not_admitted`,
+  `peer_uid_unmapped`, `peer_credential_unavailable`, and
+  `principal_groups_unavailable` where it is given before reading): its body
+  is never read. For an admitted request the daemon first reads the
+  generation where it already can — the query of the request line, or a body
+  it has read within its bound — and a refusal given before the route itself
+  reads it is in that generation when it is served: an unknown operation, an
+  operation this deployment does not serve (a daemon composed without a
+  policy authority refuses the decision, approval and evidence reads and the
+  resolution as `operation_unknown`), a framing it does not read on a read
+  that declares its generation in its query. The
+  generation is unknown, and the refusal in the oldest generation, only where
+  nothing that declares it was read: a body past the 65 536 bytes the daemon
+  reads or framed in a way it does not read, a request line it could not
+  parse, and a request that declares no generation it speaks. A client of
+  0.3.3 is told what a daemon of 0.3.3 told it, by the same code and the same
+  message. The clients of this release accept the four admission refusals
+  under any generation they know and report them by their own reason
+  (`ADMISSION_REFUSALS`); any other answer that echoes another generation than
+  the one asked in is still `generation_unsupported`, a « could not ask »,
+  whose message now names the code the answer carried. So a refusal of class
+  « refused » that a daemon could only give in the oldest generation — a body
+  past the bound, above all — reaches a client of this release as « could not
+  ask » where a client of 0.3.3 reads « refused ».
+- **A generation is an integer, and a client never agrees to one it was
+  not answered in.** Both clients of the contract read an answer whose
+  `contract_generation` is absent, a string, a float or a boolean as
+  `generation_unsupported`, a « could not ask », whatever the answer says —
+  an `allow` included — and the readers of a decision, an approval, a grant
+  signal, a policy status and a `whoami` no longer turn `"2"`, `2.0` or
+  `true` into a generation. The binding client, which a boundary holds, now
+  reads a `generation_unsupported` given in another generation than the one
+  asked in as the reads' transport does: its own `generation_unsupported`, a
+  « could not ask », naming the code the answer carried, rather than the far
+  end's refusal. So a program run under a boundary against a daemon of 0.3.3
+  is told `CouldNotAsk`, not `AskRefused`. The boundary's `CouldNotAsk`
+  carries the code as `problem_code`, and every outcome it raises repeats
+  the far end's words escaped and bounded, as both clients now do with a
+  far end's own `generation_unsupported`.
+- **A body this daemon cannot read is refused by name, never `internal`.**
+  A body nested past what the parser descends, or holding an integer longer
+  than the 4 300 digits the parser converts, is not read: it is answered as
+  every other unreadable body (`generation_missing` on the two operations
+  that carry a body, with a message saying the body was not read; an unknown
+  operation stays `operation_unknown`). An integer the parser does read is
+  an integer to the schema checker whatever its size, so a
+  `contract_generation` of four hundred digits is `generation_unsupported`.
+  The fake parses bodies the same way. A `contract_generation` spelled as a
+  string in a body is `generation_unreadable` in the oldest generation
+  served: only the query of a request line is read as text. That query is
+  read by one reader, the read routes' own (`int`, as before), for the route
+  and for a refusal given before it, so both answer in the same generation;
+  one too long to be an integer is `generation_unreadable` on a read and
+  `operation_unknown` on an unknown operation, as before, and a connection
+  that already carried an answer is still answered after a defect.
+- **A client reads what it can and no more.** Both clients read a refusal
+  given before their request was written whole (a body past the bound,
+  refused without being read) instead of reporting the cut write as
+  `unreachable`; a success left behind such a write is not read, and stays
+  `unreachable`. An answer holding an integer longer than the 4 300 digits
+  Python converts is `answer_unreadable` on every path, the boundary's held
+  ask included, and a generation of thousands of digits is named in a
+  bounded message. A `SUDO_UID` that is not at most ten ASCII digits is no
+  uid, instead of a traceback.
+- The fake refuses as the daemon does a delegation `status` that is empty
+  or not text, `correlation`, `delegation` and `reason` sent as `null`, and
+  a read whose query names `contract_generation` twice, and reads a
+  generation written `2.0` or `1e0` as the integer it is; a test compares
+  the two answer by answer.
+- The scenario set of generation 2 adds `correlation_refused`,
+  `delegation_refused` and `reason_refused`. The daemon
+  and the fake replay the set of each generation they serve, the client
+  speaking that set's generation; `SocketClient` takes the generation to
+  speak.
+- A lone surrogate in a declared delegation's strings is refused as
+  `delegation_invalid` instead of failing the request as `internal`, in both
+  generations. A member name a refusal repeats (`member_unknown`) is repeated
+  escaped when it is not visible ASCII.
+
 ## 0.3.3
 
 - A new distribution, `sayfirst-daemon`, holds the name of the daemon's

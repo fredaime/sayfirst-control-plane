@@ -135,7 +135,7 @@
     "scope": {
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}$",
       "type": "string"
     }
   },
@@ -157,6 +157,6 @@
   ],
   "title": "Decision result",
   "type": "object",
-  "x-contract-generation": 1,
+  "x-contract-generation": 2,
   "x-spdx-license-identifier": "Apache-2.0"
 }

@@ -6,10 +6,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from .problems import Problem, ProblemCode
-from .values import Unknown, read_enum
+from .values import Unknown, read_enum, read_generation
+
+if TYPE_CHECKING:
+    from .whoami import Delegation
 
 
 class Outcome(StrEnum):
@@ -39,6 +42,10 @@ class DecisionAsk:
     scope: str = "local"
     arguments_digest: str | None = None
     correlation: str | None = None
+    #: What the peer declares it acts for, sent as the request member of that
+    #: name. A golden scenario scripts one through here; a client that reads it
+    #: from its own environment may pass it beside the ask instead.
+    delegation: Delegation | None = None
 
     def to_document(self, contract_generation: int) -> dict[str, object]:
         if contract_generation < 1:
@@ -52,6 +59,8 @@ class DecisionAsk:
             document["arguments_digest"] = self.arguments_digest
         if self.correlation is not None:
             document["correlation"] = self.correlation
+        if self.delegation is not None:
+            document["delegation"] = self.delegation.to_document()
         return document
 
 
@@ -110,7 +119,7 @@ class Decision:
             correlation=document["correlation"]
             if isinstance(document["correlation"], str)
             else None,
-            contract_generation=int(document["contract_generation"]),
+            contract_generation=read_generation(document["contract_generation"]),
             extra={key: value for key, value in document.items() if key not in defined},
         )
 

@@ -54,6 +54,7 @@ from typing import Any, Final
 
 import pytest
 from sayfirst_contract.artifacts import domain_schema
+from sayfirst_contract.generation import SUPPORTED_GENERATIONS
 from sayfirst_control_plane.domain import published_schema
 from sayfirst_testing.schemas import (
     document_is_valid,
@@ -95,24 +96,57 @@ class PatternBeyondThisGenerator(ValueError):
     """
 
 
-def _character_class(body: str) -> str:
-    """Every character `[body]` admits, ranges expanded."""
-    if body.startswith("^"):
-        raise PatternBeyondThisGenerator(f"a negated class, [^{body[1:]}]")
-    admitted: list[str] = []
+#: What a negated class is sampled from: visible ASCII, the space, and
+#: characters of other scripts, the two joiners prose needs, and an emoji.
+_NEGATED_POOL: Final[str] = "".join(chr(point) for point in range(0x20, 0x7F)) + "".join(
+    chr(point) for point in (0xE9, 0x436, 0x5D0, 0x645, 0x928, 0x200C, 0x200D, 0x1F600)
+)
+
+
+def _class_item(body: str, index: int) -> tuple[str, int]:
+    """One character of a class body at `index`, an escape read as what it names."""
+    if body[index] != "\\":
+        return body[index], index + 1
+    if body[index + 1] == "u":
+        return chr(int(body[index + 2 : index + 6], 16)), index + 6
+    return body[index + 1], index + 2
+
+
+def _class_ranges(body: str) -> list[tuple[int, int]]:
+    """The code point ranges a class body names, single characters as ranges of one."""
+    ranges: list[tuple[int, int]] = []
     index = 0
     while index < len(body):
-        if body[index] == "\\":
-            admitted.append(body[index + 1])
-            index += 2
-        elif index + 2 < len(body) and body[index + 1] == "-":
-            first, last = ord(body[index]), ord(body[index + 2])
-            admitted.extend(chr(point) for point in range(first, last + 1))
-            index += 3
+        first, index = _class_item(body, index)
+        if index + 1 < len(body) and body[index] == "-":
+            last, index = _class_item(body, index + 1)
+            ranges.append((ord(first), ord(last)))
         else:
-            admitted.append(body[index])
-            index += 1
-    return "".join(admitted)
+            ranges.append((ord(first), ord(first)))
+    return ranges
+
+
+def _character_class(body: str) -> str:
+    """Characters `[body]` admits: every one, or for a negated class a sample of them.
+
+    A negated class admits most of Unicode, so it is sampled from a pool that
+    holds what such a class is published to keep — other scripts, the two
+    joiners — beside visible ASCII; the pool minus the class is what it admits.
+    """
+    negated = body.startswith("^")
+    ranges = _class_ranges(body[1:] if negated else body)
+    if negated:
+        admitted = [
+            character
+            for character in _NEGATED_POOL
+            if not any(low <= ord(character) <= high for low, high in ranges)
+        ]
+        if not admitted:
+            raise PatternBeyondThisGenerator(
+                f"a negated class admitting none of the pool, [{body}]"
+            )
+        return "".join(admitted)
+    return "".join(chr(point) for low, high in ranges for point in range(low, high + 1))
 
 
 def _parse(pattern: str, index: int = 0, closing: str = "") -> tuple[list[list[Any]], int]:
@@ -843,7 +877,7 @@ def test_the_differential_catches_a_checker_blind_to_one_keyword(
     monkeypatch.setattr(
         published_schema,
         "domain_schema",
-        lambda name: _without(domain_schema(name), keyword),
+        lambda name, generation=None: _without(domain_schema(name, generation), keyword),
     )
     found = {
         case
@@ -1049,8 +1083,8 @@ def _checker_against(schema: Mapping[str, object], document: object) -> bool | s
     """What the checker says about `document`, with `schema` published under a name."""
     real = published_schema.domain_schema
 
-    def planted(asked: str) -> Mapping[str, object]:
-        return dict(schema) if asked == "planted" else real(asked)
+    def planted(asked: str, generation: int | None = None) -> Mapping[str, object]:
+        return dict(schema) if asked == "planted" else real(asked, generation)
 
     published_schema.domain_schema = planted  # type: ignore[assignment]
     try:
@@ -1183,11 +1217,30 @@ def _request_of(document: object) -> bytes:
     )
 
 
+def _declared_generation(document: object) -> int | None:
+    """The served generation a request declares, whose schema judges it; else `None`.
+
+    The route reads a request under the schema of the generation it declares,
+    so the published answer is that generation's. A request declaring no
+    served generation is judged by the current schema; the route refuses it
+    by a generation code, which is none of the four malformed ones.
+    """
+    declared = document.get("contract_generation") if isinstance(document, Mapping) else None
+    if not published_schema.is_published_integer(declared):
+        return None
+    generation = int(declared)  # type: ignore[call-overload]
+    return generation if generation in SUPPORTED_GENERATIONS else None
+
+
 def _route_disagreements(host: HandlerHost, documents: Sequence[object]) -> dict[str, object]:
     """One entry per way the route and the published schema differ over a document."""
     found: dict[str, object] = {}
     for document in documents:
-        accepted = document_is_valid(document, "decision-ask-request")  # type: ignore[arg-type]
+        accepted = document_is_valid(
+            document,  # type: ignore[arg-type]
+            "decision-ask-request",
+            _declared_generation(document),
+        )
         served, code = _served_or_refused(host, document)
         if not accepted and served:
             found.setdefault(f"served what the schema refuses: {document!r}", document)

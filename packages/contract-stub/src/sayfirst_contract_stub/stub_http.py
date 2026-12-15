@@ -38,13 +38,19 @@ from sayfirst_contract.decisions import Decision, DecisionAsk
 from sayfirst_contract.generation import (
     CONTRACT_GENERATION,
     SUPPORTED_GENERATIONS,
+    UNREAD_REQUEST_GENERATION,
     NegotiatedClient,
 )
 from sayfirst_contract.golden import Scenario
-from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
+from sayfirst_contract.problems import (
+    Problem,
+    ProblemCode,
+    printable_member,
+    problem_retryable,
+)
 from sayfirst_contract.whoami import Delegation, DelegationOutOfBounds
 
-from .stub import Stub
+from .stub import Stub, published_delegation_refusal, published_string_refusal
 
 _ASK_MEMBERS = {
     "contract_generation",
@@ -71,11 +77,26 @@ def _problem(code: ProblemCode, message: str, *, member: str | None = None) -> P
     return Problem(code, message, problem_retryable(code), CONTRACT_GENERATION, member)
 
 
+def _published_integer(value: object) -> int | None:
+    """The integer the published schemas read `value` as (6.1.1), or `None`.
+
+    JSON has one number type: `2.0` and `1e0` are the integers 2 and 1 to the
+    schema, as the daemon reads them. A boolean is never one.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
 def _generation_problem(document: object) -> Problem | None:
     if not isinstance(document, dict) or "contract_generation" not in document:
         return _problem(ProblemCode.GENERATION_MISSING, "contract_generation is required")
-    generation = document["contract_generation"]
-    if not isinstance(generation, int) or isinstance(generation, bool):
+    generation = _published_integer(document["contract_generation"])
+    if generation is None:
         return _problem(ProblemCode.GENERATION_UNREADABLE, "contract_generation is not an integer")
     if generation not in SUPPORTED_GENERATIONS:
         return _problem(ProblemCode.GENERATION_UNSUPPORTED, "contract_generation is not supported")
@@ -84,7 +105,8 @@ def _generation_problem(document: object) -> Problem | None:
 
 def _query_document(query: dict[str, list[str]]) -> dict[str, object]:
     document: dict[str, object] = {}
-    if "contract_generation" in query:
+    # A member written twice is no member, as the daemon reads a query.
+    if len(query.get("contract_generation", ())) == 1:
         raw = query["contract_generation"][0]
         try:
             document["contract_generation"] = int(raw)
@@ -152,10 +174,50 @@ def _without_grant(result: Result[Decision]) -> Result[Decision]:
     return Answered(stripped, result.contract_generation)
 
 
+def _in_generation(document: object, generation: int) -> object:
+    """`document` as an answer of `generation`, the generation its request declared.
+
+    The fake builds its documents once, in the generation the contract pins;
+    an answer to a request of another served generation says that one
+    instead (article 13), and so does the version an evidence read carries.
+    """
+    if not isinstance(document, dict):
+        return document
+    answered = dict(document)
+    if "contract_generation" in answered:
+        answered["contract_generation"] = generation
+    if "contract_version" in answered:
+        answered["contract_version"] = str(generation)
+    return answered
+
+
 class _Handler(BaseHTTPRequestHandler):
     stub: Stub
+    #: The generation the request being answered declared, once it is one this
+    #: fake serves; `None` before, and for the two reads that declare none.
+    generation: int | None = None
+
+    def _note_query_generation(self) -> None:
+        """Answer in the generation the request line declares, once it is known.
+
+        As a daemon does for an admitted request: a refusal given before the
+        route reads the generation is in the declared one when it is served,
+        and in the oldest one served otherwise.
+        """
+        query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        document = _query_document(query)
+        if _generation_problem(document) is None:
+            self.generation = int(document["contract_generation"])  # type: ignore[call-overload]
+
+    def _generation_problem(self, document: object) -> Problem | None:
+        problem = _generation_problem(document)
+        if problem is None and isinstance(document, dict):
+            self.generation = _published_integer(document["contract_generation"])
+        return problem
 
     def _send(self, status: int, document: object) -> None:
+        if self.generation is not None:
+            document = _in_generation(document, self.generation)
         body = json.dumps(document, sort_keys=True).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -164,7 +226,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_problem(self, problem: Problem, status: int | None = None) -> None:
-        self._send(status or _status_for(problem), problem.to_document(CONTRACT_GENERATION))
+        # In the request's generation once it is read; before that, in the
+        # oldest generation served, as a daemon answers (article 13).
+        document = problem.to_document()
+        document["contract_generation"] = self.generation or UNREAD_REQUEST_GENERATION
+        self._send(status or _status_for(problem), document)
 
     def _send_result(self, result: Result[Any]) -> None:
         if isinstance(result, Answered):
@@ -195,6 +261,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         for name, document in documents:
+            if self.generation is not None:
+                document = _in_generation(document, self.generation)
             payload = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
             self.wfile.write(b"event: " + name.encode() + b"\ndata: " + payload + b"\n\n")
         self.close_connection = True
@@ -246,10 +314,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             return json.loads(self.rfile.read(length) or b"{}")
-        except (ValueError, json.JSONDecodeError):
+        except (ValueError, json.JSONDecodeError, RecursionError):
+            # Nested past what the parser descends: unreadable, as the daemon reads it.
             return {}
 
     def do_GET(self) -> None:
+        self.generation = None
+        self._note_query_generation()
         target = urlsplit(self.path)
         if target.path == "/status":
             self._send_result(self.stub.read_status())
@@ -266,7 +337,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if target.path == "/policy/status":
             query = parse_qs(target.query, keep_blank_values=True)
-            if problem := _generation_problem(_query_document(query)):
+            if problem := self._generation_problem(_query_document(query)):
                 self._send_problem(problem)
                 return
             self._send_result(self.stub.read_policy_status())
@@ -275,7 +346,7 @@ class _Handler(BaseHTTPRequestHandler):
         if decision_match:
             query = parse_qs(target.query, keep_blank_values=True)
             document = _query_document(query)
-            if problem := _generation_problem(document):
+            if problem := self._generation_problem(document):
                 self._send_problem(problem)
                 return
             if "scope" not in document or not document["scope"]:
@@ -292,7 +363,7 @@ class _Handler(BaseHTTPRequestHandler):
         if match:
             query = parse_qs(target.query, keep_blank_values=True)
             document = _query_document(query)
-            if problem := _generation_problem(document):
+            if problem := self._generation_problem(document):
                 self._send_problem(problem)
                 return
             if "scope" not in document or not document["scope"]:
@@ -336,7 +407,7 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         document = _query_document(query)
-        if problem := _generation_problem(document):
+        if problem := self._generation_problem(document):
             self._send_problem(problem)
             return
         try:
@@ -370,6 +441,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_result(self.stub.read_evidence(scope, start, optional or 100))
 
     def do_POST(self) -> None:
+        self.generation = None
+        self._note_query_generation()
         target = urlsplit(self.path)
         resolution_match = re.fullmatch(r"/approvals/([^/]+)/resolution", target.path)
         if target.path != "/decisions" and resolution_match is None:
@@ -379,12 +452,14 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         document = self._body()
-        if problem := _generation_problem(document):
+        if problem := self._generation_problem(document):
             self._send_problem(problem)
             return
         assert isinstance(document, dict)
         if target.query:
-            member = next(iter(parse_qs(target.query, keep_blank_values=True)), "query")
+            member = printable_member(
+                next(iter(parse_qs(target.query, keep_blank_values=True)), "query")
+            )
             self._send_problem(
                 _problem(
                     ProblemCode.MEMBER_UNKNOWN,
@@ -400,7 +475,7 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(ask, Problem):
                 self._send_problem(ask)
                 return
-            result = self.stub.ask_decision(ask)
+            result = self.stub.ask_decision(ask, generation=self.generation)
             if selects_stream(self.headers.get("Accept")):
                 self._send_stream(result, ask)
             else:
@@ -415,7 +490,7 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(resolution, Problem):
                 self._send_problem(resolution)
                 return
-            self._send_result(self.stub.resolve_approval(resolution))
+            self._send_result(self.stub.resolve_approval(resolution, generation=self.generation))
             return
         raise AssertionError("a recognized operation was not handled")
 
@@ -427,7 +502,8 @@ class _Handler(BaseHTTPRequestHandler):
             _problem(
                 ProblemCode.MEMBER_UNKNOWN,
                 "request member is not defined",
-                member=unknown,
+                # The caller chose the name, so it is repeated escaped.
+                member=printable_member(unknown),
             )
         )
         return True
@@ -454,19 +530,35 @@ class _Handler(BaseHTTPRequestHandler):
                 "arguments_digest is malformed",
                 member="arguments_digest",
             )
+        generation = self.generation or CONTRACT_GENERATION
+        for member in ("correlation", "delegation"):
+            # The schema types each as present-or-absent, never `null`.
+            if member in document and document[member] is None:
+                return _problem(
+                    ProblemCode.REQUEST_MALFORMED, f"{member} is malformed", member=member
+                )
         correlation = document.get("correlation")
-        if correlation is not None and (not isinstance(correlation, str) or len(correlation) > 128):
+        if correlation is not None and (
+            not isinstance(correlation, str)
+            or published_string_refusal(
+                "decision-ask-request", ("properties", "correlation"), correlation, generation
+            )
+            is not None
+        ):
             return _problem(
                 ProblemCode.REQUEST_MALFORMED,
                 "correlation is malformed",
                 member="correlation",
             )
+        declared = document.get("delegation")
         try:
             # Read for its bounds alone (rule D3). Nothing the peer declares
             # changes who it is, so nothing here reaches the decision.
-            Delegation.from_request_member(document.get("delegation"))
+            Delegation.from_request_member(declared)
         except DelegationOutOfBounds as error:
             return _problem(ProblemCode.DELEGATION_INVALID, str(error), member="delegation")
+        if (complaint := published_delegation_refusal(declared, generation)) is not None:
+            return _problem(ProblemCode.REQUEST_MALFORMED, complaint, member="delegation")
         return DecisionAsk(capability, scope, digest, correlation)
 
     def _read_resolution(
@@ -490,14 +582,27 @@ class _Handler(BaseHTTPRequestHandler):
                 ProblemCode.REQUEST_MALFORMED, "resolution is malformed", member="resolution"
             )
         scope = document["scope"]
+        if "reason" in document and document["reason"] is None:
+            return _problem(ProblemCode.REQUEST_MALFORMED, "reason is malformed", member="reason")
         reason = document.get("reason")
         if not isinstance(scope, str) or _SCOPE.fullmatch(scope) is None:
             return _problem(ProblemCode.REQUEST_MALFORMED, "scope is malformed", member="scope")
-        if reason is not None and (not isinstance(reason, str) or len(reason) > 1024):
+        if reason is not None and (
+            not isinstance(reason, str)
+            or published_string_refusal(
+                "approval-resolve-request",
+                ("properties", "reason"),
+                reason,
+                self.generation or CONTRACT_GENERATION,
+            )
+            is not None
+        ):
             return _problem(ProblemCode.REQUEST_MALFORMED, "reason is malformed", member="reason")
         return ApprovalResolution(scope, approval_ref, resolution, reason)
 
     def _answer_unknown_method(self) -> None:
+        self.generation = None
+        self._note_query_generation()
         self._send_problem(
             _problem(ProblemCode.OPERATION_UNKNOWN, "operation is not defined"),
             _unknown_operation_status(urlsplit(self.path).path),
@@ -558,7 +663,14 @@ class _SocketSession:
         #: rather than through the published client — a refusal the client
         #: cannot produce, because it always sends the member — needs it.
         self.socket_path = self._context.__enter__()
-        self.client = NegotiatedClient(SocketClient(self.socket_path, expected_uid=os.geteuid()))
+        # The client speaks the generation of the set the scenario belongs to.
+        self.client = NegotiatedClient(
+            SocketClient(
+                self.socket_path,
+                expected_uid=os.geteuid(),
+                generation=scenario.generation or CONTRACT_GENERATION,
+            )
+        )
 
     def pass_deadline(self) -> None:
         self._now += timedelta(seconds=61)

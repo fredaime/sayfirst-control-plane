@@ -1498,6 +1498,6 @@
       "name": "v3_changed_verdict_grade_moves_the_digest"
     }
   ],
-  "x-contract-generation": 1,
+  "x-contract-generation": 2,
   "x-spdx-license-identifier": "Apache-2.0"
 }

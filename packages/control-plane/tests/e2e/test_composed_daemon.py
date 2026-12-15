@@ -221,7 +221,7 @@ def test_the_evidence_page_is_served_from_the_store_the_decision_wrote_to(compos
     )
 
     assert status == 200, document
-    validate_document(document, "evidence-page-result")
+    validate_document(document, "evidence-page-result", 1)
     assert document["scope"] == "local"
     assert document["verification"]["condition"] == "intact"
     kinds = [entry["kind"] for entry in document["entries"]]
@@ -238,7 +238,7 @@ def test_the_evidence_export_is_served_with_the_manifest_of_its_range(composed) 
     )
 
     assert status == 200, document
-    validate_document(document, "evidence-export-result")
+    validate_document(document, "evidence-export-result", 1)
     assert document["entry_count"] == len(document["entries"])
     assert len(document["manifest_hash"]) == 64
 
@@ -629,7 +629,7 @@ def test_the_export_carries_the_policy_bytes_and_a_reader_re_derives_the_decisio
         "GET", "/scopes/local/evidence/export?contract_generation=1&from_sequence=1"
     )
     assert status == 200, bundle
-    validate_document(bundle, "evidence-export-result")
+    validate_document(bundle, "evidence-export-result", 1)
     assert bundle["manifest_version"] == MANIFEST_V3
     attachment = bundle["policy_versions"][decision["policy_version"]]
     assert attachment["state"] == "present"
