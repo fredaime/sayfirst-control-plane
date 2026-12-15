@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import contextlib
 import os
 import struct
+import threading
 from datetime import UTC, datetime
 
+import pytest
 from sayfirst_control_plane.adapters.file.policy_store import FilePolicyStore
 from sayfirst_control_plane.domain.policy import Principal
 from sayfirst_control_plane.ports.policy_store import (
@@ -214,3 +217,45 @@ def test_a_loaded_policy_carries_the_exact_bytes_it_was_hashed_from(tmp_path) ->
     assert isinstance(loaded, LoadedPolicy)
     assert loaded.content == raw
     assert loaded.policy_version == "sha256:" + hashlib.sha256(loaded.content).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        pytest.param(b"x = " + b"9" * 4301, id="integer_of_4301_digits"),
+        pytest.param(b"x = " + b"[" * 600 + b"]" * 600, id="arrays_nested_600_deep"),
+        pytest.param(b"x" + b".x" * 1000 + b" = 1", id="key_of_1001_parts"),
+    ],
+)
+def test_a_file_the_toml_reader_raises_on_is_a_malformed_policy(tmp_path, tail: bytes) -> None:  # type: ignore[no-untyped-def]
+    """Article 2: a file that makes the reader raise is a malformed policy, not a defect."""
+    path = tmp_path / "policy.toml"
+    path.write_bytes(b"format = 1\n" + tail + b"\n")
+    unavailable = _store(path).load()
+    assert isinstance(unavailable, PolicyUnavailable)
+    assert unavailable.reason == "malformed"
+
+
+@pytest.mark.parametrize("kind", ["fifo", "directory"])
+def test_a_name_that_reaches_no_regular_file_is_unreadable_and_does_not_block(  # type: ignore[no-untyped-def]
+    tmp_path, kind: str
+) -> None:
+    """Article 3: only a regular file is an authority, and asking never waits on a writer."""
+    path = tmp_path / "policy.toml"
+    if kind == "fifo":
+        os.mkfifo(path, 0o600)
+    else:
+        path.mkdir()
+    answers: list[object] = []
+    worker = threading.Thread(target=lambda: answers.append(_store(path).load()), daemon=True)
+    worker.start()
+    worker.join(timeout=2)
+    if worker.is_alive() and kind == "fifo":
+        # Let the reader stuck in `open` go before failing.
+        with contextlib.suppress(OSError):
+            os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+        worker.join(timeout=2)
+        pytest.fail("loading a policy named by a FIFO blocked")
+    (unavailable,) = answers
+    assert isinstance(unavailable, PolicyUnavailable)
+    assert unavailable.reason == "unreadable"

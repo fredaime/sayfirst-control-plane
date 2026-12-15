@@ -1132,23 +1132,26 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if self._peer_wrote_rather_than_closed():
                         held.peer_wrote()
                     return
-                self._sweep_while_holding(services)
+                if not self._sweep_while_holding(services):
+                    held.sweep_failed()
+                    return
         except OSError:
             # The connection itself failed, which is the loss, and `finish`
             # records it as one.
             return
 
-    def _sweep_while_holding(self, services: Any) -> None:
+    def _sweep_while_holding(self, services: Any) -> bool:
         """One consultation of the reload age and the grant registry, on a held wake.
 
-        A defect here must not take the hold down with it: the connection is
-        this boundary's only channel, and dropping it would report a daemon
-        that failed to notice a version change as a boundary that went away
-        (article 2). So it is answered the way every other defect of this
-        daemon is — logged, once per held connection, and never as a record on
-        the chain — and the hold continues. Logging once is the bound: the wake
-        repeats several times a second, and a defect that repeated with it
-        would bury the line that named it.
+        Whether it ran. A sweep that raises is a daemon that can no longer
+        tell whether this grant's version is current, whether its policy still
+        loads, or whether its lifetime is spent — the three things the sweep
+        exists to notice — so the hold does not continue on its word: the
+        caller ends the grant and closes the connection (fail closed). The
+        record names that reason (`sweep_failed`), so the daemon's own account
+        does not report a boundary that went away (article 2). The defect is
+        logged the way every other defect of this daemon is, once per held
+        connection and never as a record on the chain.
         """
         try:
             services.decisions.sweep()
@@ -1156,6 +1159,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not self._sweep_defect_logged:
                 self._sweep_defect_logged = True
                 LOG.exception("the policy reload and grant sweep failed on a held connection")
+            return False
+        return True
 
     def _peer_wrote_rather_than_closed(self) -> bool:
         """Whether the readable connection carries bytes, or is at end of file.

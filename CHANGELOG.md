@@ -27,6 +27,17 @@ that this file does not announce under its own release fails the packaging test.
   crash like any other; an epoch that cannot be opened refuses the ask with
   `decision_store_unavailable`, nothing committed. The test kit's reference
   validator reads `pattern` the same way.
+- A grant is ended when the daemon can no longer load its policy — the file
+  deleted, unreadable, not a regular file, not TOML, a document the TOML
+  reader raises on, refused by the loader, or any exception from the store —
+  within the reload interval, on the connection that holds it and under the
+  published reason `policy_version_changed`, rather than being honoured until
+  its lifetime ran out. Decisions asked meanwhile are answered
+  `policy_unavailable`, where a document the reader raised on used to answer
+  `internal`. The policy is opened without blocking, so a FIFO in its place no
+  longer stalls the daemon. A sweep that fails on a held connection ends that
+  grant and closes the connection. The starter policy of the quickstart and
+  the control plane's README say so.
 - The project has a landing page, `docs/site/index.html`, which
   `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with
   no script, nothing loaded from another site and no cookie, light or dark from

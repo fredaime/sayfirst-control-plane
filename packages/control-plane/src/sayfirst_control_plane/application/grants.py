@@ -78,6 +78,19 @@ class GrantConnection:
         if self.live:
             self._lost(self, "peer_wrote_on_the_stream")
 
+    def sweep_failed(self) -> None:
+        """End this grant because the daemon can no longer sweep the connection holding it.
+
+        The sweep is what ends a grant on a version change, on a policy that
+        does not load and at expiry; a daemon whose sweep raises can tell none
+        of those, so the grant is not left live on its word (fail closed). No
+        published reason says this, so none is written: the connection is
+        closed, which a boundary reads as a lost connection and a void grant,
+        and the daemon's record names the reason it actually had.
+        """
+        if self.live:
+            self._lost(self, "sweep_failed")
+
     def reached_its_lifetime(self) -> None:
         """End this grant because the lifetime it was issued with has run out.
 
@@ -246,6 +259,28 @@ class GrantConnections:
                     self._now(),
                 )
 
+    def policy_unavailable(self, last_policy_version: str) -> None:
+        """End every live grant: the policy can no longer be read, so no version is current.
+
+        Article 10 honours a hit "only while the version is current on a live
+        connection", and a policy that does not load has no current version.
+        The boundary is told on the connection that holds the grant, under the
+        published reason that says exactly that its version is no longer
+        current — the signal publishes three reasons and this is the one that
+        is true — naming the last version that did load, because the signal
+        requires a version and there is no newer one to name. The daemon's own
+        record says why, as `_peer_lost` does for an ending the signal does
+        not publish.
+        """
+        for connection in self._snapshot():
+            self._end(
+                connection,
+                GrantEndReason.POLICY_VERSION_CHANGED,
+                last_policy_version,
+                self._now(),
+                recorded_as="policy_unavailable",
+            )
+
     def tick(self, now: datetime, *, current_policy_version: str) -> None:
         for connection in self._snapshot():
             if now >= connection.grant.expires_at:
@@ -330,6 +365,8 @@ class GrantConnections:
         reason: GrantEndReason,
         policy_version: str,
         at: datetime,
+        *,
+        recorded_as: str | None = None,
     ) -> None:
         with self._lock:
             if self._connections.pop(connection.grant.grant_id, None) is None:
@@ -346,6 +383,6 @@ class GrantConnections:
             )
         self.events.record(
             "grant.ended",
-            {"grant_id": connection.grant.grant_id, "reason": reason.value},
+            {"grant_id": connection.grant.grant_id, "reason": recorded_as or reason.value},
             at=at,
         )

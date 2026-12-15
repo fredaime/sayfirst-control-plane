@@ -154,9 +154,12 @@ def starter_policy(account: str) -> str:
 #
 # The control plane reads this file when it decides: save an edit and run your
 # program again, nothing needs restarting. While the file does not read (a
-# typing mistake, say) no question is answered at all: the answer is the
-# problem policy_unavailable, which is not permission, so nothing runs on the
-# strength of an older version.
+# typing mistake, say, or the file deleted or made unreadable) no question is
+# answered at all: the answer is the problem policy_unavailable, which is not
+# permission. A permission a running program already holds ends too, within
+# about two seconds of the file failing to read, so after that nothing starts
+# on the strength of an older version (an effect already started is not
+# interrupted).
 #
 # A rule answers ONE kind of effect (its capability), in ONE scope, for the
 # accounts it names, with one of three outcomes:

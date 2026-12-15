@@ -271,8 +271,12 @@ def parse_policy(raw: bytes, *, max_lifetime_seconds: int = 3600) -> Policy | Po
     """Parse format 1 without raising for an administrator-controlled bad file."""
     try:
         document = tomllib.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        return PolicyInvalid("malformed", str(exc))
+    except (ValueError, RecursionError) as exc:
+        # `ValueError` covers a bad encoding and a TOML syntax error, and also
+        # what the reader raises rather than reports: an integer past the
+        # interpreter's digit limit. `RecursionError` is deep nesting and a
+        # key of more than 1000 parts. Each is a file that is no policy.
+        return PolicyInvalid("malformed", f"{type(exc).__name__}: {exc}")
     try:
         _only(document, _ROOT_MEMBERS, member="policy")
         format_value = document.get("format")
