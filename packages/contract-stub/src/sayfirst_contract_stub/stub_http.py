@@ -297,7 +297,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             return json.loads(self.rfile.read(length) or b"{}")
-        except (ValueError, json.JSONDecodeError):
+        except (ValueError, json.JSONDecodeError, RecursionError):
+            # Nested past what the parser descends: unreadable, as the daemon reads it.
             return {}
 
     def do_GET(self) -> None:

@@ -154,3 +154,19 @@ def test_both_faces_of_the_fake_replay_each_generation(tmp_path: Path, generatio
     assert compare(direct, bound) == ()
     if generation == 2:
         assert "correlation_refused" in {item.name for item in bound.proven()}
+
+
+def test_the_fake_refuses_a_body_nested_past_the_parser_by_name(tmp_path: Path) -> None:
+    """A body the parser will not descend is answered with a published problem."""
+    body = b"[" * 30000 + b"]" * 30000
+    with serve(Stub("allow"), tmp_path / "s.sock") as path:
+        for target in ("/decisions", "/nowhere"):
+            connection = _Unix(path)
+            connection.request(
+                "POST", target, body=body, headers={"Content-Type": "application/json"}
+            )
+            response = connection.getresponse()
+            document = json.loads(response.read())
+            connection.close()
+            assert response.status < 500, document
+            assert document["code"] != "internal", document

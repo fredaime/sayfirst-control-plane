@@ -224,7 +224,9 @@ def _matches_type(declared: object, value: object) -> bool:
             # with a zero fractional part and `2.0` on the wire is the integer
             # 2. Reading the keyword as Python's `int` refused a request a
             # client generated from the published contract may send.
-            if _is_number(value) and float(value).is_integer():
+            # An `int` is integral whatever its size; converting one of four
+            # hundred digits to a float to ask would overflow instead.
+            if _is_number(value) and (isinstance(value, int) or float(value).is_integer()):
                 return True
             continue
         # A boolean is never a number here, because the schemas that publish

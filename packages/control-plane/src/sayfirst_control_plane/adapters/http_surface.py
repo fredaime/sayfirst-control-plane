@@ -623,7 +623,10 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _document(self, raw: bytes) -> object:
         try:
             return json.loads(raw or b"{}")
-        except (ValueError, json.JSONDecodeError):
+        except (ValueError, json.JSONDecodeError, RecursionError):
+            # A body nested past what the parser descends is within the bound
+            # this daemon reads and is no document it can read either: it is
+            # answered as every other unreadable body is, never as `internal`.
             return {}
 
     # -- the surface ----------------------------------------------------------
@@ -652,7 +655,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _note_declared_generation(self, declared: object) -> None:
+    def _note_declared_generation(
+        self, declared: object, *, spelled_in_query: bool = False
+    ) -> None:
         """Answer in the generation a request declared, as soon as it is known.
 
         Called only once `_guard` has admitted the peer, and only with what has
@@ -668,16 +673,19 @@ class RequestHandler(BaseHTTPRequestHandler):
         if self._request_generation is not None:
             return
         if isinstance(declared, str):
-            try:
-                declared = int(declared)
-            except ValueError:
+            # Text is a generation only in the query of the request line, which
+            # is text by construction. In a body a string is not an integer of
+            # the schema: that request is `generation_unreadable`, and nothing
+            # in it was read as a generation.
+            if not spelled_in_query or not (declared.isascii() and declared.isdigit()):
                 return
+            declared = int(declared)
         if is_published_integer(declared) and int(declared) in SUPPORTED_GENERATIONS:  # type: ignore[call-overload]
             self._request_generation = int(declared)  # type: ignore[call-overload]
 
     def _note_query_generation(self) -> None:
         query = parse_qsl(urlsplit(self.path).query, keep_blank_values=True)
-        self._note_declared_generation(_one(query, "contract_generation"))
+        self._note_declared_generation(_one(query, "contract_generation"), spelled_in_query=True)
 
     def do_GET(self) -> None:
         if not self._guard():
@@ -1271,7 +1279,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         """
         # A generation is one request's: the next request on this connection
         # declares its own, and one refused before it declares any is answered
-        # in the pinned generation, never in the previous request's.
+        # in the oldest generation served, never in the previous request's.
         self._request_generation = None
         try:
             super().handle_one_request()

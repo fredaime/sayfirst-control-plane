@@ -163,6 +163,17 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   carries the code as `problem_code`, and every outcome it raises repeats
   the far end's words escaped and bounded, as both clients now do with a
   far end's own `generation_unsupported`.
+- **A body this daemon cannot read is refused by name, never `internal`.**
+  A body nested past what the parser descends is answered as every other
+  unreadable body, on every route (an unknown one stays `operation_unknown`);
+  an integer of any size is an integer to the schema checker, so a
+  `contract_generation` of four hundred digits is `generation_unsupported`.
+  The fake answers the same. A `contract_generation` spelled as a string in
+  a body is `generation_unreadable` in the oldest generation served: only the
+  query of a request line is read as text. Both clients read an answer given
+  before their request was written whole (a body past the bound, refused
+  without being read) instead of reporting the cut write as `unreachable`.
+  A `SUDO_UID` that is not ASCII digits is no uid, instead of a traceback.
 - The scenario set of generation 2 adds `correlation_refused`,
   `delegation_refused` and `reason_refused`. The daemon
   and the fake replay the set of each generation they serve, the client

@@ -197,6 +197,31 @@ def test_generation_two_refuses_a_delegation_string(composed, vector: str, membe
     assert _written(session) == before
 
 
+def test_a_resolution_nested_past_the_parser_is_refused_by_name(composed) -> None:  # type: ignore[no-untyped-def]
+    session = composed(rules=RULES)
+    reference = _suspended(session, 2)
+    body = b"[" * 30000 + b"]" * 30000
+    peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    peer.settimeout(20)
+    peer.connect(session.daemon.settings.socket_path)
+    with peer:
+        peer.sendall(
+            f"POST /approvals/{reference}/resolution HTTP/1.1\r\nHost: sayfirst\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+            + body
+        )
+        answer = b""
+        while chunk := peer.recv(65536):
+            answer += chunk
+            if b"\r\n\r\n" in answer and answer.rstrip().endswith(b"}"):
+                break
+    head, _, payload = answer.partition(b"\r\n\r\n")
+    assert not head.startswith(b"HTTP/1.1 5"), head
+    document = json.loads(payload)
+    assert document["code"] != "internal", document
+    assert session.services.decisions.approvals.read("local", reference).state.value == "pending"
+
+
 def test_generation_two_bounds_the_delegation_status(composed) -> None:  # type: ignore[no-untyped-def]
     session = composed(rules=RULES)
     delegation = _delegation("kind", "user")
