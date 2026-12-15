@@ -88,6 +88,37 @@ def published_string_refusal(
     return None
 
 
+def published_delegation_refusal(declared: object, generation: int) -> str | None:
+    """What the delegation schema of `generation` refuses in a declaration already read.
+
+    `Delegation.from_request_member` holds the shape and the byte bounds every
+    generation shares; the strings' patterns and the status bound are a
+    generation's own, read from its schema.
+    """
+    if not isinstance(declared, Mapping):
+        return None
+    link = ("properties", "chain", "items", "properties")
+    for item in declared.get("chain") or ():
+        if not isinstance(item, Mapping):
+            continue
+        for member in ("kind", "via", "name"):
+            value = item.get(member)
+            if isinstance(value, str):
+                complaint = published_string_refusal(
+                    "delegation", (*link, member), value, generation
+                )
+                if complaint is not None:
+                    return f"delegation chain {complaint}"
+    status = declared.get("status")
+    if isinstance(status, str):
+        complaint = published_string_refusal(
+            "delegation", ("properties", "status"), status, generation
+        )
+        if complaint is not None:
+            return f"delegation {complaint}"
+    return None
+
+
 def _sequence(entry: Mapping[str, object]) -> int:
     return int(entry["sequence"])  # type: ignore[call-overload]
 
@@ -242,6 +273,12 @@ class Stub:
                 ("properties", "correlation"),
                 ask.correlation,
                 generation or self.generation,
+            )
+            if complaint is not None:
+                return self._published(ProblemCode.REQUEST_MALFORMED, complaint)
+        if ask.delegation is not None:
+            complaint = published_delegation_refusal(
+                ask.delegation.to_document(), generation or self.generation
             )
             if complaint is not None:
                 return self._published(ProblemCode.REQUEST_MALFORMED, complaint)

@@ -50,7 +50,7 @@ from sayfirst_contract.problems import (
 )
 from sayfirst_contract.whoami import Delegation, DelegationOutOfBounds
 
-from .stub import Stub, published_string_refusal
+from .stub import Stub, published_delegation_refusal, published_string_refusal
 
 _ASK_MEMBERS = {
     "contract_generation",
@@ -136,37 +136,6 @@ def _status_for(problem: Problem) -> int:
     }:
         return 503
     return 500
-
-
-def _delegation_refusal(declared: object, generation: int) -> str | None:
-    """What the delegation schema of `generation` refuses in a declaration already read.
-
-    `Delegation.from_request_member` holds the shape and the byte bounds every
-    generation shares; the strings' patterns and the status bound are a
-    generation's own, read from its schema.
-    """
-    if not isinstance(declared, Mapping):
-        return None
-    link = ("properties", "chain", "items", "properties")
-    for item in declared.get("chain") or ():
-        if not isinstance(item, Mapping):
-            continue
-        for member in ("kind", "via", "name"):
-            value = item.get(member)
-            if isinstance(value, str):
-                complaint = published_string_refusal(
-                    "delegation", (*link, member), value, generation
-                )
-                if complaint is not None:
-                    return f"delegation chain {complaint}"
-    status = declared.get("status")
-    if isinstance(status, str):
-        complaint = published_string_refusal(
-            "delegation", ("properties", "status"), status, generation
-        )
-        if complaint is not None:
-            return f"delegation {complaint}"
-    return None
 
 
 def _known_path(path: str) -> bool:
@@ -564,7 +533,7 @@ class _Handler(BaseHTTPRequestHandler):
             Delegation.from_request_member(declared)
         except DelegationOutOfBounds as error:
             return _problem(ProblemCode.DELEGATION_INVALID, str(error), member="delegation")
-        if (complaint := _delegation_refusal(declared, generation)) is not None:
+        if (complaint := published_delegation_refusal(declared, generation)) is not None:
             return _problem(ProblemCode.REQUEST_MALFORMED, complaint, member="delegation")
         return DecisionAsk(capability, scope, digest, correlation)
 

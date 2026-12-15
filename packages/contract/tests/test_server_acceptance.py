@@ -77,12 +77,14 @@ _ACCEPTANCE_CASES = frozenset(
     {
         "allow",
         "correlation_refused",
+        "delegation_refused",
         "deny",
         "grant_miss_after_policy_version_change",
         "missing_policy",
         "no_grant_on_deny",
         "no_grant_without_signal_channel",
         "policy_unavailable_is_could_not_ask",
+        "reason_refused",
         "review_approve",
         "review_expire",
         "review_reject",
@@ -93,7 +95,7 @@ _ACCEPTANCE_CASES = frozenset(
 
 def test_every_server_scenario_has_an_acceptance_case() -> None:
     """Article 13: adding a server fixture cannot leave the daemon suite silent."""
-    assert len(_ACCEPTANCE_CASES) == 12
+    assert len(_ACCEPTANCE_CASES) == 14
     assert set(_SERVER_SCENARIOS) == set(_ACCEPTANCE_CASES)
 
 

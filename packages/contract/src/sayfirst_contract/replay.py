@@ -71,6 +71,9 @@ class Observed:
     #: property, and a member neither side is asked for would make the two
     #: reports differ over something no fixture asserts (articles 9 and 13).
     after_resolution: Mapping[str, object] | None = None
+    #: What the act of a `then` block was answered — `result` and `problem` —
+    #: where the scenario asserts it.
+    resolution: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -217,6 +220,8 @@ def expected_members(scenario: Scenario) -> dict[str, object]:
         expected["state"] = scenario.then.expect_state
         if scenario.then.expect_after_resolution is not None:
             expected["after_resolution"] = scenario.then.expect_after_resolution
+        if scenario.then.expect_resolution is not None:
+            expected["resolution"] = scenario.then.expect_resolution
     return expected
 
 
@@ -256,9 +261,18 @@ def _run(scenario: Scenario, harness: Harness) -> tuple[Observed, Mapping[str, o
                 session.pass_deadline()
             else:
                 resolution = Resolution(scenario.then.resolve)
-                session.client.resolve_approval(
-                    ApprovalResolution(scenario.ask.scope, approval_ref, resolution)
+                resolved = _observe(
+                    session.client.resolve_approval(
+                        ApprovalResolution(
+                            scenario.ask.scope, approval_ref, resolution, scenario.then.reason
+                        )
+                    )
                 )
+                if scenario.then.expect_resolution is not None:
+                    observed = replace(
+                        observed,
+                        resolution={"result": resolved.result, "problem": resolved.problem},
+                    )
             approval = session.client.read_approval(scenario.ask.scope, approval_ref)
             approval_observed = _observe(approval)
             observed = replace(observed, state=approval_observed.state)

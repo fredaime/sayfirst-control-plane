@@ -13,6 +13,7 @@ from typing import Literal
 from .artifacts import artifact, current_generation, domain_schema
 from .decisions import DecisionAsk
 from .grants import GrantUse
+from .whoami import Delegation, DelegationOutOfBounds
 
 
 class ContractDefect(ValueError):
@@ -90,6 +91,12 @@ class Then:
     #: re-ask those reasons were published with nothing to be replayed against
     #: (article 13).
     expect_after_resolution: Mapping[str, object] | None = None
+    #: The `reason` the act carries, or `None` where it carries none.
+    reason: str | None = None
+    #: What the act itself is answered — `result` and `problem` — where the
+    #: scenario asserts it: a refused act leaves the wait as it was, and the
+    #: state alone would not say whether the act was refused or never sent.
+    expect_resolution: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +130,28 @@ def _grant_use(name: str, value: object) -> str | None:
     if not isinstance(value, str) or value not in tuple(GrantUse):
         raise ContractDefect(f"scenario {name!r} expects unknown grant use {value!r}")
     return value
+
+
+def _delegation(name: str, value: object) -> Delegation | None:
+    """The declaration a scenario's ask carries, read for its shape alone.
+
+    The shape and the byte bounds every generation shares are held here; what a
+    generation's own schema refuses in it is the server's to refuse, which is
+    what a scenario scripting one asserts.
+    """
+    if value is None:
+        return None
+    try:
+        read = Delegation.from_request_member(value)
+    except DelegationOutOfBounds as error:
+        raise ContractDefect(
+            f"scenario {name!r} declares a delegation out of bounds: {error}"
+        ) from error
+    assert read is not None and isinstance(value, Mapping)
+    status = value.get("status", read.status)
+    if not isinstance(status, str):
+        raise ContractDefect(f"scenario {name!r} declares a delegation status that is no string")
+    return Delegation(status, read.chain)
 
 
 def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Scenario:
@@ -161,6 +190,7 @@ def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Sc
         "scope",
         "arguments_digest",
         "correlation",
+        "delegation",
     }
     if unknown_ask:
         raise ContractDefect(f"scenario {name!r} ask has unknown members {sorted(unknown_ask)!r}")
@@ -218,16 +248,20 @@ def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Sc
     if then_raw is not None:
         if (
             not isinstance(then_raw, dict)
-            or set(then_raw) - {"resolve", "expect"}
+            or set(then_raw) - {"resolve", "reason", "expect"}
             or not isinstance(then_raw.get("expect"), dict)
-            or set(then_raw["expect"]) - {"state", "after_resolution"}
+            or set(then_raw["expect"]) - {"state", "after_resolution", "resolution"}
+            or not isinstance(then_raw.get("reason", ""), str)
         ):
             raise ContractDefect(f"scenario {name!r} has an invalid then section")
         then = Then(
             then_raw["resolve"],
             then_raw["expect"]["state"],
             then_raw["expect"].get("after_resolution"),
+            then_raw.get("reason"),
+            then_raw["expect"].get("resolution"),
         )
+    delegation = _delegation(name, ask_raw.get("delegation"))
     scenario = Scenario(
         name=name,
         binds=Binds(raw["binds"]),
@@ -257,6 +291,7 @@ def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Sc
             scope=str(ask_raw.get("scope", "local")),
             arguments_digest=ask_raw.get("arguments_digest"),
             correlation=ask_raw.get("correlation"),
+            delegation=delegation,
         ),
         expect=Expect(
             outcome=expect_raw.get("outcome"),

@@ -36,6 +36,34 @@
         }
       }
     },
+    "delegation_refused": {
+      "article": "13",
+      "ask": {
+        "capability": "example.effect",
+        "delegation": {
+          "chain": [
+            {
+              "kind": "zz-synthetic-\u001b[31mkind",
+              "name": null,
+              "uid": null,
+              "via": "zz-synthetic-via"
+            }
+          ],
+          "status": "zz-synthetic-status"
+        },
+        "scope": "local"
+      },
+      "binds": "both",
+      "expect": {
+        "problem": "request_malformed",
+        "result": "refused"
+      },
+      "given": {
+        "policy": {
+          "example.effect": "auto"
+        }
+      }
+    },
     "deny": {
       "article": "1",
       "ask": {
@@ -232,6 +260,34 @@
       },
       "given": {
         "policy_unavailable": true
+      }
+    },
+    "reason_refused": {
+      "article": "13",
+      "ask": {
+        "capability": "example.effect",
+        "scope": "local"
+      },
+      "binds": "both",
+      "expect": {
+        "outcome": "suspend",
+        "reason": "policy_requires_review"
+      },
+      "given": {
+        "policy": {
+          "example.effect": "review"
+        }
+      },
+      "then": {
+        "expect": {
+          "resolution": {
+            "problem": "request_malformed",
+            "result": "refused"
+          },
+          "state": "pending"
+        },
+        "reason": "zz-synthetic-\u001b[2Jreason",
+        "resolve": "approve"
       }
     },
     "review_approve": {

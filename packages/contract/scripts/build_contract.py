@@ -262,6 +262,8 @@ def generate_scenario_docs() -> str:
             # which fixture reaches a published reason (article 13).
             for key, value in (after_the_act.get("after_resolution") or {}).items():
                 expected += f", `after_resolution.{key}={value}`"
+            for key, value in (after_the_act.get("resolution") or {}).items():
+                expected += f", `resolution.{key}={value}`"
         lines.append(f"| `{name}` | {scenario['binds']} | {scenario['article']} | {expected} |")
     lines.extend(("", SCENARIO_END))
     return "\n".join(lines)

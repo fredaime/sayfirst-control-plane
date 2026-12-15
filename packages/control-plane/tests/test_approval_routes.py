@@ -377,6 +377,32 @@ def test_a_body_naming_another_approval_than_its_route_is_refused(tmp_path) -> N
     assert approvals.read("local", "approval-1").state is ApprovalState.PENDING
 
 
+@pytest.mark.parametrize("reason", ["QZXV\x1b[2JQZXV", "QZXV\u206aQZXV", "QZXV\n"])
+def test_a_reason_its_generation_refuses_is_refused_whoever_composed_the_act(  # type: ignore[no-untyped-def]
+    tmp_path, reason: str
+) -> None:
+    """Article 13: the route holds the body to the schema of its generation itself.
+
+    The socket surface checks it first; an act composed in process reaches the
+    route with nothing in front of it, as an ask reaches the decision service.
+    """
+    clock = Clock()
+    service, approvals, _ = _service(tmp_path, clock=clock)
+    approvals.open(_pending())
+
+    with pytest.raises(ResolutionMalformed) as refused:
+        ApprovalRoutes(service).resolve("approval-1", _act(reason=reason), person=ALICE)
+
+    assert refused.value.code == "request_malformed"
+    assert "QZXV" not in str(refused.value)
+    assert approvals.read("local", "approval-1").state is ApprovalState.PENDING
+    # Generation 1 is served as it was published, these characters included.
+    document = ApprovalRoutes(service).resolve(
+        "approval-1", _act(reason=reason, contract_generation=1), person=ALICE
+    )
+    assert document["state"] == "approved"
+
+
 @pytest.mark.parametrize("resolution", ["approve", "reject"])
 def test_a_second_act_on_a_resolved_approval_is_refused(tmp_path, resolution: str) -> None:  # type: ignore[no-untyped-def]
     """Article 3: a resolution is a new record, so nothing edits the one that stands."""

@@ -17,7 +17,7 @@ from sayfirst_contract.problems import ProblemCode
 def test_every_scenario_declares_what_it_binds() -> None:
     """Article 13: every authoritative scenario names each side it binds."""
     scenarios = load_scenarios()
-    assert len(scenarios) == 18
+    assert len(scenarios) == 20
     assert all(
         scenario.binds.value in {"client", "server", "both"} for scenario in scenarios.values()
     )

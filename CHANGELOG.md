@@ -87,6 +87,16 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   generation 2 refuses there what a request may not carry. This daemon
   answers `delegation: null` on every `whoami`, so no answer it gives is
   refused by it.
+- **Golden scenarios of generation 2 script these refusals**:
+  `correlation_refused`, `delegation_refused` (an ask whose declared
+  delegation carries a refused character) and `reason_refused` (an act whose
+  `reason` carries one is `request_malformed`, and the wait stays
+  `pending`). A scenario's `ask` may declare a `delegation`, and its `then`
+  block may carry the act's `reason` and assert what the act is answered
+  (`resolution`). `DecisionAsk` carries an optional `delegation`. In process,
+  the decision service holds the whole ask document to the schema, and the
+  resolution route holds its body to the schema of the generation it
+  declares, as the socket surface already did in front of both.
 - **A request of generation 1 is accepted as it was, these characters
   included, and recorded as generation 1.** So the daemon does not refuse
   them from a client that declares generation 1, and it will not until

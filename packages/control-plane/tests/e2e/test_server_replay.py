@@ -277,7 +277,7 @@ def test_the_server_replays_every_scenario_that_binds_it(tmp_path: Path) -> None
     """Article 13: the real server and published fake agree on every server-bound fixture."""
     scenarios = load_scenarios()
     bound = {name for name, item in scenarios.items() if item.binds_server()}
-    assert len(bound) == 12
+    assert len(bound) == 14
     server_report = replay(
         scenarios, _ServerHarness(tmp_path), Side.SERVER, expected_absent=EXPECTED_ABSENT
     )

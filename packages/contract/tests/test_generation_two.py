@@ -256,6 +256,37 @@ def test_generation_two_scenarios_script_a_refused_correlation() -> None:
     assert "correlation_refused" not in load_scenarios(generation=1)
 
 
+def test_generation_two_scenarios_script_a_refused_reason() -> None:
+    scenario = load_scenarios()["reason_refused"]
+    assert scenario.generation == 2
+    assert scenario.binds_server() and scenario.binds_client()
+    assert scenario.expect.members() == {"outcome": "suspend", "reason": "policy_requires_review"}
+    assert scenario.then is not None and scenario.then.reason is not None
+    # Nothing is applied: the wait is still pending after the refused act.
+    assert scenario.then.expect_state == "pending"
+    assert scenario.then.expect_resolution == {
+        "result": "refused",
+        "problem": "request_malformed",
+    }
+    reason = scenario.then.reason
+    assert not document_is_valid(_resolution(2, reason=reason), "approval-resolve-request", 2)
+    assert document_is_valid(_resolution(1, reason=reason), "approval-resolve-request", 1)
+    assert "reason_refused" not in load_scenarios(generation=1)
+
+
+def test_generation_two_scenarios_script_a_refused_delegation() -> None:
+    scenario = load_scenarios()["delegation_refused"]
+    assert scenario.generation == 2
+    assert scenario.binds_server() and scenario.binds_client()
+    assert scenario.expect.members() == {"result": "refused", "problem": "request_malformed"}
+    assert scenario.ask.delegation is not None
+    asked = scenario.ask.to_document(2)
+    assert asked["delegation"] == scenario.raw["ask"]["delegation"]  # type: ignore[index]
+    assert not document_is_valid(asked, "decision-ask-request", 2)
+    assert document_is_valid(scenario.ask.to_document(1), "decision-ask-request", 1)
+    assert "delegation_refused" not in load_scenarios(generation=1)
+
+
 def test_every_current_artefact_names_generation_two() -> None:
     for relative in (
         "domain/problem-codes.json",

@@ -108,7 +108,7 @@ def test_the_command_reports_every_scenario_and_its_reason(tmp_path: Path) -> No
     # command gives it too. What this test is about is the three per-scenario
     # reasons below, each of which is still rendered.
     assert exit_code == 3
-    assert "run\tunknown\t11 server-bound scenarios were not replayed" in rendered
+    assert "run\tunknown\t13 server-bound scenarios were not replayed" in rendered
     assert "allow\tproven\tmatched expected members" in rendered
     for name, reason in missing.items():
         assert f"{name}\tnot-applicable\t{reason}" in rendered
@@ -125,7 +125,7 @@ def test_the_command_fails_when_every_scenario_is_expected_absent() -> None:
             arguments.extend(("--expected-absent", f"{name}=skeleton block not present"))
     output = StringIO()
     assert main(arguments, stdout=output) == 3
-    assert "run\tunknown\t12 server-bound scenarios were not replayed" in output.getvalue()
+    assert "run\tunknown\t14 server-bound scenarios were not replayed" in output.getvalue()
 
 
 def test_the_socket_client_refuses_an_unexpected_listener(tmp_path: Path) -> None:
