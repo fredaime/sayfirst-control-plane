@@ -34,11 +34,12 @@ WORKFLOW = REPOSITORY / ".github" / "workflows" / "release.yml"
 #: The step that uploads, however it is pinned.
 PUBLISH_ACTION = re.compile(r"pypa/gh-action-pypi-publish@\S+")
 
-#: The only pinning this repository accepts for it: a release of the action,
-#: named in full, like the uv version and the artefact checker beside it. A
-#: branch ref — the form the action's own documentation offers — is whatever it
-#: points at on the day the tag is cut.
-PINNED_RELEASE = re.compile(r"pypa/gh-action-pypi-publish@v\d+\.\d+\.\d+")
+#: The only pinning this repository accepts for it: the commit of one release
+#: of the action (v1.14.2), named in full, like the uv version and the artefact
+#: checker beside it; `tests/test_actions_are_pinned_by_commit.py` holds the
+#: release each commit is. A tag or branch ref, the form the action's own
+#: documentation offers, is whatever it points at on the day the tag is cut.
+PINNED_RELEASE = re.compile(r"pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33")
 
 
 def _lines() -> list[str]:
@@ -236,12 +237,15 @@ def test_the_tools_that_cut_a_release_are_pinned_to_one_version() -> None:
     they are; and the step that uploads is the one that reaches the index at
     all, so a moving ref there is a release cut by whatever that ref pointed at
     that morning. All three are therefore named with a version here. The gate
-    workflow is deliberately not held to this — it reports on the tree under
-    the toolchain of the day, which is what a gate is for.
+    workflow is deliberately not held to a pinned tool VERSION — it reports on
+    the tree under the toolchain of the day, which is what a gate is for; its
+    actions are still pinned by commit, which
+    `tests/test_actions_are_pinned_by_commit.py` holds.
     """
     lines = _lines()
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "      - uses: astral-sh/setup-uv@v5" in lines
+    uv_action = "      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2"
+    assert uv_action in lines
     assert '          version: "0.12.5"' in lines
     assert "uvx twine check dist/*" not in text, "an unpinned checker is whatever is served today"
     refs = _publish_refs(lines)
