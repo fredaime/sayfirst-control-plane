@@ -278,7 +278,10 @@ def test_a_client_of_this_release_reads_those_refusals(make_session) -> None:  #
             assert result.problem.code is ProblemCode.OPERATION_UNKNOWN
             assert result.problem.message == "operation is not defined"
         # Not read, so in the oldest generation: this client cannot read the
-        # refusal, says so, and names the code it carried.
+        # refusal, says so, and names the code it carried. The daemon answers
+        # and hangs up before the body is written whole on some runs; the
+        # client reads the answer it was given either way
+        # (`test_an_answer_given_before_the_body_is_read.py` forces that case).
         asked = transport.ask_decision(DecisionAsk("example.effect", correlation=LONG))
     assert isinstance(asked, CouldNotAsk), asked
     assert asked.problem.code is ProblemCode.GENERATION_UNSUPPORTED

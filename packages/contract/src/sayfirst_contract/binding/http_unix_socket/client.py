@@ -33,6 +33,7 @@ from ...problems import (
 )
 from ...replay import ScenarioNotApplicable
 from ...status import Status
+from ...transport import early_answer
 from ...transport.peer import (
     PeerCredentialUnavailable,
     PeerIdentityUnsupported,
@@ -303,11 +304,12 @@ class SocketClient:
             headers["Content-Type"] = DOCUMENT_MEDIA_TYPE
         sent = False
         try:
-            connection.request(method, target, body=body, headers=headers)
+            early = early_answer.send(connection, method, target, body=body, headers=headers)
             # From here on the far end MAY have the request, which is the whole
-            # of what the retryability below turns on.
-            sent = True
-            response = connection.getresponse()
+            # of what the retryability below turns on. An answer given before
+            # the request was whole answers a request nobody received whole.
+            sent = early is None
+            response = early or connection.getresponse()
             # The binding publishes one selector for the two answers of a
             # decision, so which one arrived is read off the answer's own media
             # type rather than guessed from the request (article 13).
@@ -477,7 +479,8 @@ class SocketClient:
         connection = _UnixConnection(self.socket_path, self.expected_uid, self.timeout)
         sent = False
         try:
-            connection.request(
+            early = early_answer.send(
+                connection,
                 operation.method,
                 operation.target(),
                 body=json.dumps(ask.to_document(self.generation)),
@@ -488,8 +491,8 @@ class SocketClient:
             )
             # From here on the far end MAY have the ask, and this operation is
             # always a write: a decision it answers is a decision it recorded.
-            sent = True
-            response = connection.getresponse()
+            sent = early is None
+            response = early or connection.getresponse()
             streamed = response.headers.get_content_type() == STREAM_MEDIA_TYPE
             frame = _next_frame(response) if streamed else json.loads(response.read())
         except _UnexpectedPeer as exc:

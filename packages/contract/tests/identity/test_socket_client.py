@@ -548,3 +548,11 @@ def test_a_generation_refusal_takes_its_retryability_from_the_registry() -> None
     problem = negotiate_generation((1,), 7)
     assert problem is not None
     assert problem.retryable is problem_retryable(ProblemCode.GENERATION_UNSUPPORTED)
+
+
+@pytest.mark.parametrize("raw", [chr(0xB2), chr(0x663), chr(0xFF11), "1" + chr(0xB2)])
+def test_a_uid_spelled_in_other_digits_is_no_uid_and_no_crash(raw: str) -> None:
+    """`str.isdigit` accepts superscripts and other scripts' digits; `int` refuses some."""
+    declared = declared_delegation({"SUDO_USER": "alice", "SUDO_UID": raw})
+    assert declared is not None
+    assert declared.chain[0].uid is None

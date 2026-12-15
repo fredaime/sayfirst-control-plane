@@ -47,6 +47,7 @@ from ..problems import (
 from ..status import Status
 from ..values import printable_excerpt
 from ..whoami import Delegation, WhoAmI
+from . import early_answer
 from .peer import PeerCredential, PeerIdentity, PeerIdentityUnsupported, select_peer_identity
 
 PER_USER: Final[str] = "per_user"
@@ -253,7 +254,9 @@ def declared_delegation(environ: Mapping[str, str] | None = None) -> Delegation 
     raw_uid = values.get("SUDO_UID")
     if not name and not raw_uid:
         return None
-    uid = int(raw_uid) if raw_uid and raw_uid.isdigit() else None
+    # ASCII digits only: `isdigit` also accepts superscripts, which `int`
+    # refuses, and other scripts' digits, which no privilege tool writes.
+    uid = int(raw_uid) if raw_uid and raw_uid.isascii() and raw_uid.isdigit() else None
     return Delegation.declared(
         [{"kind": "user", "name": name or None, "uid": uid, "via": "privilege_tool"}]
     )
@@ -365,11 +368,12 @@ class VerifiedConnection:
         # otherwise careful about.
         sent = False
         try:
-            self.http.request(method, target, body=body, headers=headers)
+            early = early_answer.send(self.http, method, target, body=body, headers=headers)
             # From here on the far end MAY have the request, which is the whole
-            # of what the retryability below turns on.
-            sent = True
-            response = self.http.getresponse()
+            # of what the retryability below turns on. An answer given before
+            # the request was whole answers a request nobody received whole.
+            sent = early is None
+            response = early or self.http.getresponse()
             arrived = response.read()
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as error:
             # No answer about the effect exists. A reply lost to a write may
