@@ -6,103 +6,10 @@ the release that begins its window, and the window runs for at least two minor
 releases or six months from that release, whichever is longer. A deprecation
 that this file does not announce under its own release fails the packaging test.
 
-## Unreleased
-
-- A request member's published `pattern` is read as JSON Schema reads it, as
-  an ECMA-262 expression whose `$` ends the input, and the checker refuses to
-  start on a published pattern it cannot read that way. A decision's effect
-  entry is built before its answer is written: an entry the chain would refuse
-  refuses the ask with `decision_store_unavailable` and commits nothing. An
-  entry handed to the pipeline is written whatever becomes of the answer. One
-  whose hand-over fails is declared on the chain as an `unflushed` gap naming
-  the decision, which the audit lists and the status reports as not
-  delivering until it is written; one the queue has no room for is counted,
-  without its identity, in the `dropped` gap the queue already writes. A stop
-  takes no decision once it has begun and waits, up to five seconds, for the
-  decisions in flight to reach the pipeline before it closes it; it marks the
-  epoch `clean_stop` only when nothing was lost, so the next start otherwise
-  names those decisions as it does after a crash. A scope's recovery epoch is
-  opened, durably, before its first decision is committed rather than at its
-  first evidence event, so the first decision of a scope is named after a
-  crash like any other; an epoch that cannot be opened refuses the ask with
-  `decision_store_unavailable`, nothing committed. The test kit's reference
-  validator reads `pattern` the same way.
-- A grant is ended when the daemon can no longer load its policy — the file
-  deleted, unreadable, not a regular file, not TOML, a document the TOML
-  reader raises on, refused by the loader, or any exception from the store —
-  within the reload interval, on the connection that holds it and under the
-  published reason `policy_version_changed`, rather than being honoured until
-  its lifetime ran out. Decisions asked meanwhile are answered
-  `policy_unavailable`, where a document the reader raised on used to answer
-  `internal`. The policy is opened without blocking, so a FIFO in its place no
-  longer stalls the daemon. A sweep that fails on a held connection ends that
-  grant and closes the connection. The starter policy of the quickstart and
-  the control plane's README say so.
-- `principal`, `arguments_digest` and `rule_id` join the published
-  `approval-result`, additively within generation one and none of them
-  required: the document a read and a resolution answer now names who asked
-  (in the decision record's `principal` shape: kind, uid, name), the digest of
-  the arguments asked about (`null` where the ask pinned none) and the rule that
-  suspended the ask, each with the type the decision record publishes for it.
-  The daemon takes all three from the suspended decision it recorded, never
-  from the resolution request, which still defines no member that could name
-  them. The contract's reader exposes the three members, the binding and the
-  digests are regenerated, and the conformance fake names them too and matches
-  a re-ask on its arguments digest, as the daemon does.
-- The project has a landing page, `docs/site/index.html`, which
-  `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with
-  no script, nothing loaded from another site and no cookie, light or dark from
-  the reader's setting. It says only what the READMEs and the quickstart say,
-  says what sayfirst is not, and shows the quickstart recording beside it.
-- The index pages of the eight distributions carry the classifiers that
-  describe them — the audience, Linux and macOS, the topic — drawn from a
-  vocabulary the metadata guard names and holds. `sayfirst-control-plane` says
-  what the product is in its first line, carries keywords, and links to the
-  issues, to the command line's repository and to its page on the index; the
-  pointer guard holds each of those links to the one address decided for it.
-  The repository's README and the distribution's open with the same summary.
-- `docs/demo/` holds a recording of a selection of the command line's
-  quickstart, run against 0.3.3 as published — a GIF and a WebM — with the tape
-  that types it, the image it is typed in, and `docs/demo/render.sh`. The
-  script renders it in an empty account from the package index and keeps it
-  only when the transcript shows, in order, an allow, a denial, a suspension
-  and its approval, the export with coverage unknown, and could not ask, and
-  the GIF is under 2 MB. The README beside it lists what the recording leaves
-  out and where it departs from the quickstart.
-- Two documents say where sayfirst stands. `docs/COMPARISON.md` sets five
-  other projects, under the four names it was asked about, beside it, one
-  sourced cell per fact and "not documented" where their pages are silent, and
-  lists where sayfirst is weaker. `docs/EU-AI-ACT.md` says which parts of AI
-  Act Articles 12 and 14 the mechanism supports, how far and what stays with
-  the deployer, under the dates Regulation (EU) 2026/1744 set, and keeps the
-  constitution's article numbers apart from the Act's.
-- A line of an evidence chain that cannot be read as an entry — not JSON, not
-  UTF-8, not an entry, an entry of another scope, a sequence past 2^53 − 1, a
-  delegated principal or an instant the daemon cannot take as its own — or an
-  entry that is not where it says it is, is now a break the daemon declares, as
-  a line whose hash does not recompute already was; so are bytes after the
-  last newline longer than any entry, which are kept and ended with a newline.
-  Where the chain stands moves only with an entry it can place, so a line whose
-  sequence was altered hides none of the entries after it; an entry that jumps
-  ahead is placed only below 2^52, so every entry the daemon writes after a
-  placed one is placed by its own reader in turn, for any file of fewer than
-  2^52 lines, and a write past 2^53 − 1 is refused. The store records after the
-  line, at the next sequence, naming a line it cannot place by the SHA-256 of
-  its bytes, and places an append from what it last read or wrote while the
-  file is unchanged; every evidence read or export over the line answers
-  `broken_at` at its position, beside the entries on both sides of it; and a
-  start over such a chain serves, names the file and the line on standard
-  error, closes the epochs a dead process left open and names their decisions
-  without a readable effect in `unflushed` gaps, and reports that scope's
-  reconciliation `not_run`. An `unflushed` gap is split so that each fits the
-  bound of an entry. The policy archive answers `absent` for a version that is
-  not a digest. A line of the decision store or of the recovery journal nested
-  deeper than the JSON parser descends is read as the malformed line it is,
-  like any other.
-
 ## 0.4.0
 
-Contract generation 2. Upgrade the daemon first: it serves generations 2 and
+Contract generation 2, with the fixes and the documentation that ship beside
+it. Upgrade the daemon first: it serves generations 2 and
 1, while a client of this release speaks generation 2 only and is answered
 `generation_unsupported` by a daemon of 0.3.3.
 
@@ -252,6 +159,123 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   `delegation_invalid` instead of failing the request as `internal`, in both
   generations. A member name a refusal repeats (`member_unknown`) is repeated
   escaped when it is not visible ASCII.
+- **`approval-result` of generation 2 names what a wait is about**:
+  `principal`, `arguments_digest` and `rule_id` join it, none of them
+  required. The document a read and a resolution answer in generation 2 names
+  who asked (in the decision record's `principal` shape: kind, uid, name), the
+  digest of the arguments asked about (`null` where the ask pinned none) and the
+  rule that suspended the ask, each with the type the decision record publishes
+  for it. The daemon takes all three from the suspended decision it recorded,
+  never from the resolution request, which still defines no member that could
+  name them. An answer in generation 1 carries none of them: generation 1
+  stays as 0.3.3 published it. The contract's reader exposes the three members
+  and says which generation publishes them (`approval_subject_published`), the
+  binding and the digests of generation 2 are regenerated, and the conformance
+  fake names them in generation 2 and matches a re-ask on its arguments digest
+  in both generations, as the daemon does. This tells two waits apart; a digest
+  does not tell a person which arguments it stands for, and no operation of
+  this release lists the waits pending.
+- A request member's published `pattern` is read as JSON Schema reads it, as
+  an ECMA-262 expression whose `$` ends the input, and the checker refuses to
+  start on a published pattern it cannot read that way. That holds in both
+  generations: an arguments digest, or any value of a member that generation 1
+  already patterns, followed by a final line feed is now refused as
+  `request_malformed`. A decision's effect entry is built before its answer is
+  written: an entry the chain would refuse refuses the ask with
+  `decision_store_unavailable` and commits nothing. An entry handed to the
+  pipeline is written whatever becomes of the answer. One whose hand-over
+  fails is declared on the chain as an `unflushed` gap naming the decision,
+  which the audit lists and the status reports as not delivering until it is
+  written; one the queue has no room for is counted, without its identity, in
+  the `dropped` gap the queue already writes. A stop takes no decision once it
+  has begun and waits, up to five seconds, for the decisions in flight to
+  reach the pipeline before it closes it; it marks the epoch `clean_stop` only
+  when nothing was lost, so the next start otherwise names those decisions as
+  it does after a crash. A scope's recovery epoch is opened, durably, before
+  its first decision is committed rather than at its first evidence event, so
+  the first decision of a scope is named after a crash like any other; an
+  epoch that cannot be opened refuses the ask with
+  `decision_store_unavailable`, nothing committed. The test kit's reference
+  validator reads `pattern` the same way.
+- A line of an evidence chain that cannot be read as an entry — not JSON, not
+  UTF-8, not an entry, an entry of another scope, a sequence past 2^53 − 1, a
+  delegated principal or an instant the daemon cannot take as its own — or an
+  entry that is not where it says it is, is now a break the daemon declares, as
+  a line whose hash does not recompute already was; so are bytes after the
+  last newline longer than any entry, which are kept and ended with a newline.
+  Where the chain stands moves only with an entry it can place, so a line whose
+  sequence was altered hides none of the entries after it; an entry that jumps
+  ahead is placed only below 2^52, so every entry the daemon writes after a
+  placed one is placed by its own reader in turn, for any file of fewer than
+  2^52 lines, and a write past 2^53 − 1 is refused. The store records after the
+  line, at the next sequence, naming a line it cannot place by the SHA-256 of
+  its bytes, and places an append from what it last read or wrote while the
+  file is unchanged; every evidence read or export over the line answers
+  `broken_at` at its position, beside the entries on both sides of it; and a
+  start over such a chain serves, names the file and the line on standard
+  error, closes the epochs a dead process left open and names their decisions
+  without a readable effect in `unflushed` gaps, and reports that scope's
+  reconciliation `not_run`. An `unflushed` gap is split so that each fits the
+  bound of an entry. The policy archive answers `absent` for a version that is
+  not a digest. A line of the decision store or of the recovery journal nested
+  deeper than the JSON parser descends is read as the malformed line it is,
+  like any other.
+- A grant is ended when the daemon can no longer load its policy — the file
+  deleted, unreadable, not a regular file, not TOML, a document the TOML
+  reader raises on, refused by the loader, or any exception from the store —
+  within the reload interval, on the connection that holds it and under the
+  published reason `policy_version_changed`, rather than being honoured until
+  its lifetime ran out. Decisions asked meanwhile are answered
+  `policy_unavailable`, where a document the reader raised on used to answer
+  `internal`. The policy is opened without blocking, so a FIFO in its place no
+  longer stalls the daemon. A sweep that fails on a held connection ends that
+  grant and closes the connection. The starter policy of the quickstart and
+  the control plane's README say so.
+- The README, the control plane's README, `SECURITY.md`, the deployment guide,
+  `docs/COMPARISON.md`, `docs/EU-AI-ACT.md` and the landing page say what
+  per-user mode, `instrument verify` and an offline check do not establish: in
+  every deployment this release provides, a governed program can approve its
+  own suspension, and in per-user mode it can also edit its policy; a
+  `governed` verdict of `instrument verify` holds for a cooperative program
+  only; `confirmed` means a bundle is consistent with itself, not authentic or
+  complete; the removal of a chain's last entries is not detected; and a
+  declared delegation is validated and then discarded, not recorded. The
+  landing page's card « A person in the loop by construction » becomes « An
+  approval, one act at a time ».
+- The workflows pin every action by a 40-digit commit, with the release it
+  stands for beside it, and the `python:3.12-slim` image of the root container
+  job by digest. Dependabot proposes updates of the actions and of the locked
+  Python dependencies every week. A test reads the workflows with PyYAML
+  (`pyyaml==6.0.3`, a test dependency only, not a dependency of any
+  distribution) and refuses an action or an image that is not pinned that way,
+  a Docker action, and a spelling it cannot read unambiguously.
+- The project has a landing page, `docs/site/index.html`, which
+  `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with
+  no script, nothing loaded from another site and no cookie, light or dark from
+  the reader's setting. It says only what the READMEs and the quickstart say,
+  says what sayfirst is not, and shows the quickstart recording beside it.
+- The index pages of the eight distributions carry the classifiers that
+  describe them — the audience, Linux and macOS, the topic — drawn from a
+  vocabulary the metadata guard names and holds. `sayfirst-control-plane` says
+  what the product is in its first line, carries keywords, and links to the
+  issues, to the command line's repository and to its page on the index; the
+  pointer guard holds each of those links to the one address decided for it.
+  The repository's README and the distribution's open with the same summary.
+- `docs/demo/` holds a recording of a selection of the command line's
+  quickstart, run against 0.3.3 as published — a GIF and a WebM — with the tape
+  that types it, the image it is typed in, and `docs/demo/render.sh`. The
+  script renders it in an empty account from the package index and keeps it
+  only when the transcript shows, in order, an allow, a denial, a suspension
+  and its approval, the export with coverage unknown, and could not ask, and
+  the GIF is under 2 MB. The README beside it lists what the recording leaves
+  out and where it departs from the quickstart.
+- Two documents say where sayfirst stands. `docs/COMPARISON.md` sets five
+  other projects, under the four names it was asked about, beside it, one
+  sourced cell per fact and "not documented" where their pages are silent, and
+  lists where sayfirst is weaker. `docs/EU-AI-ACT.md` says which parts of AI
+  Act Articles 12 and 14 the mechanism supports, how far and what stays with
+  the deployer, under the dates Regulation (EU) 2026/1744 set, and keeps the
+  constitution's article numbers apart from the Act's.
 
 ## 0.3.3
 
