@@ -314,6 +314,23 @@ def _one(query: list[tuple[str, str]], name: str) -> str | None:
     return values[0] if len(values) == 1 else None
 
 
+def _query_generation(raw: str) -> int | None:
+    """The generation a query spells, or `None` where it spells no integer.
+
+    The one reader of a generation in a query, for the route and for an early
+    refusal alike: two readers had parted company, so one spelling was answered
+    in one generation by the route and in another by a refusal before it. It
+    reads what the read routes have always read — Python's `int`, signs, spaces,
+    underscores and other scripts' digits included — and a spelling `int`
+    refuses, a value too long to convert above all, is no integer here rather
+    than a defect of the daemon.
+    """
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 def _generation_refusal(query: list[tuple[str, str]]) -> tuple[str, str] | None:
     """The generation this request declared, refused by name when it is not one.
 
@@ -324,9 +341,8 @@ def _generation_refusal(query: list[tuple[str, str]]) -> tuple[str, str] | None:
     raw = _one(query, "contract_generation")
     if raw is None:
         return ("generation_missing", "contract_generation is required")
-    try:
-        generation = int(raw)
-    except ValueError:
+    generation = _query_generation(raw)
+    if generation is None:
         return ("generation_unreadable", "contract_generation is not an integer")
     if generation not in SUPPORTED_GENERATIONS:
         return ("generation_unsupported", "contract_generation is not supported")
@@ -621,12 +637,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return True
 
     def _document(self, raw: bytes) -> object:
+        self._body_unread = False
         try:
             return json.loads(raw or b"{}")
         except (ValueError, json.JSONDecodeError, RecursionError):
-            # A body nested past what the parser descends is within the bound
-            # this daemon reads and is no document it can read either: it is
-            # answered as every other unreadable body is, never as `internal`.
+            # A body nested past what the parser descends, or holding an
+            # integer longer than the 4 300 digits it converts, is within the
+            # bound this daemon reads and is no document it can read either: it
+            # is answered as every other unreadable body is, never as
+            # `internal`, and the refusal says the body was not read.
+            self._body_unread = True
             return {}
 
     # -- the surface ----------------------------------------------------------
@@ -674,12 +694,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if isinstance(declared, str):
             # Text is a generation only in the query of the request line, which
-            # is text by construction. In a body a string is not an integer of
-            # the schema: that request is `generation_unreadable`, and nothing
-            # in it was read as a generation.
-            if not spelled_in_query or not (declared.isascii() and declared.isdigit()):
+            # is text by construction, and it is read there as the route reads
+            # it. In a body a string is not an integer of the schema: that
+            # request is `generation_unreadable`, and nothing in it was read as
+            # a generation.
+            declared = _query_generation(declared) if spelled_in_query else None
+            if declared is None:
                 return
-            declared = int(declared)
         if is_published_integer(declared) and int(declared) in SUPPORTED_GENERATIONS:  # type: ignore[call-overload]
             self._request_generation = int(declared)  # type: ignore[call-overload]
 
@@ -722,7 +743,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if refusal is not None:
             self._send_problem(*refusal)
             return
-        generation = int(_one(query, "contract_generation") or "")
+        generation = _query_generation(_one(query, "contract_generation") or "")
+        assert generation is not None, "the refusal above has read it"
         self._request_generation = generation
         if operation == "read_policy_status":
             services.decision_routes.read_policy_status(self.connection, generation)
@@ -954,7 +976,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         """
         generation = document.get("contract_generation")
         if generation is None:
-            self._send_problem("generation_missing", "contract_generation is required")
+            # The code a body without a generation has always been answered
+            # with; the message says which of the two it is.
+            self._send_problem(
+                "generation_missing",
+                "the body was not read as a JSON document, so no contract_generation was read"
+                if getattr(self, "_body_unread", False)
+                else "contract_generation is required",
+            )
             return False
         if not is_published_integer(generation):
             # What an `integer` is, asked of the module that holds the published
@@ -1281,6 +1310,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         # declares its own, and one refused before it declares any is answered
         # in the oldest generation served, never in the previous request's.
         self._request_generation = None
+        # So is whether an answer was begun: a connection that carried one
+        # answer still owes the next request its own, a defect included.
+        self.answered = False
         try:
             super().handle_one_request()
         except OSError:

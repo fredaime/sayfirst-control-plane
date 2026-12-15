@@ -92,3 +92,30 @@ def test_a_generation_spelled_as_text_in_the_body_is_not_read(surface, spelled: 
     document = run.document()
     assert document["code"] == "generation_unreadable", document
     assert document["contract_generation"] == UNREAD_REQUEST_GENERATION, document
+
+
+@pytest.mark.parametrize("member", ["contract_generation", "uid"])
+def test_a_body_holding_an_integer_past_the_parser_says_it_was_not_read(  # type: ignore[no-untyped-def]
+    surface, member: str
+) -> None:
+    """Past 4 300 digits Python's parser reads no integer, so the body is not read at all.
+
+    It is answered with the code an unreadable body has always had, and the
+    message says that the body was not read, not that the generation is absent
+    from a body that declares one.
+    """
+    past = "9" * 4400
+    if member == "uid":
+        body = (
+            '{"contract_generation": 2, "capability": "storage.write", "scope": "local",'
+            ' "delegation": {"chain": [{"kind": "user", "via": "scheduler", "name": null,'
+            f' "uid": {past}}}]}}}}'
+        ).encode()
+    else:
+        body = f'{{"contract_generation": {past}, "capability": "storage.write"}}'.encode()
+    run = answer_inline(surface, _post("/decisions", body))
+    document = run.document()
+    assert run.status() == 400, document
+    assert document["code"] == "generation_missing", document
+    assert "required" not in document["message"], document
+    assert "not read" in document["message"], document

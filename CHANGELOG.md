@@ -164,13 +164,21 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   the far end's words escaped and bounded, as both clients now do with a
   far end's own `generation_unsupported`.
 - **A body this daemon cannot read is refused by name, never `internal`.**
-  A body nested past what the parser descends is answered as every other
-  unreadable body, on every route (an unknown one stays `operation_unknown`);
-  an integer of any size is an integer to the schema checker, so a
+  A body nested past what the parser descends, or holding an integer longer
+  than the 4 300 digits the parser converts, is not read: it is answered as
+  every other unreadable body (`generation_missing` on the two operations
+  that carry a body, with a message saying the body was not read; an unknown
+  operation stays `operation_unknown`). An integer the parser does read is
+  an integer to the schema checker whatever its size, so a
   `contract_generation` of four hundred digits is `generation_unsupported`.
-  The fake answers the same. A `contract_generation` spelled as a string in
-  a body is `generation_unreadable` in the oldest generation served: only the
-  query of a request line is read as text. Both clients read an answer given
+  The fake parses bodies the same way. A `contract_generation` spelled as a
+  string in a body is `generation_unreadable` in the oldest generation
+  served: only the query of a request line is read as text. That query is
+  read by one reader, the read routes' own (`int`, as before), for the route
+  and for a refusal given before it, so both answer in the same generation;
+  one too long to be an integer is `generation_unreadable` on a read and
+  `operation_unknown` on an unknown operation, as before, and a connection
+  that already carried an answer is still answered after a defect. Both clients read an answer given
   before their request was written whole (a body past the bound, refused
   without being read) instead of reporting the cut write as `unreachable`.
   A `SUDO_UID` that is not ASCII digits is no uid, instead of a traceback.
