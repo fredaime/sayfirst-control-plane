@@ -13,6 +13,7 @@ from sayfirst_control_plane.domain.evidence_chain import (
     ChainCondition,
     EvidenceEntry,
     Principal,
+    UnreadableEntry,
     canonical_json,
     core_owned_entry,
     entry_to_document,
@@ -122,6 +123,7 @@ class EvidenceReads:
         if from_sequence < 1 or not 1 <= page_size <= PAGE_BOUND:
             raise EvidenceRangeInvalid("evidence range is invalid")
         self._prepare(actual_scope, connection, principal)
+        unreadable: int | None = None
         try:
             head = _core_owned_head(self._store.latest_sequence(actual_scope))
             if head is None or from_sequence > head:
@@ -130,12 +132,8 @@ class EvidenceReads:
                 next_from = None
             else:
                 requested_end = min(head, from_sequence + page_size - 1)
-                entries = _core_owned(
-                    self._store.read_range(
-                        actual_scope,
-                        from_sequence=from_sequence,
-                        to_sequence=requested_end,
-                    )
+                entries, unreadable = _range(
+                    self._store, actual_scope, from_sequence, requested_end
                 )
                 next_from = requested_end + 1 if requested_end < head else None
             grades_before = self._grades_before(actual_scope, from_sequence)
@@ -150,6 +148,7 @@ class EvidenceReads:
             from_sequence=from_sequence,
             to_sequence=requested_end,
             grades_before=grades_before,
+            unreadable_at=unreadable,
         )
         return {
             "contract_version": str(CONTRACT_GENERATION),
@@ -174,6 +173,7 @@ class EvidenceReads:
         if from_sequence < 1 or (to_sequence is not None and to_sequence < from_sequence):
             raise EvidenceRangeInvalid("evidence range is invalid")
         self._prepare(actual_scope, connection, principal)
+        unreadable: int | None = None
         try:
             head = _core_owned_head(self._store.latest_sequence(actual_scope))
             desired_end = head if to_sequence is None else to_sequence
@@ -184,13 +184,7 @@ class EvidenceReads:
             else:
                 desired_end = min(desired_end, head)
                 bounded_end = min(desired_end, from_sequence + EXPORT_BOUND - 1)
-                entries = _core_owned(
-                    self._store.read_range(
-                        actual_scope,
-                        from_sequence=from_sequence,
-                        to_sequence=bounded_end,
-                    )
-                )
+                entries, unreadable = _range(self._store, actual_scope, from_sequence, bounded_end)
                 next_from = bounded_end + 1 if bounded_end < desired_end else None
             grades_before = self._grades_before(actual_scope, from_sequence)
         except Exception as error:
@@ -198,7 +192,14 @@ class EvidenceReads:
         context = self._recovery_context(actual_scope, entries, head)
         while True:
             bundle = self._bundle(
-                actual_scope, entries, from_sequence, bounded_end, next_from, grades_before, context
+                actual_scope,
+                entries,
+                from_sequence,
+                bounded_end,
+                next_from,
+                grades_before,
+                context,
+                unreadable=unreadable,
             )
             if len(canonical_json(bundle)) <= EXPORT_BYTE_BOUND or not entries:
                 return bundle
@@ -238,6 +239,11 @@ class EvidenceReads:
                     scope, from_sequence=last + 1, to_sequence=min(head, last + EXPORT_BOUND)
                 )
             )
+        except UnreadableEntry:
+            # A line no entry can be read from stands between the range and
+            # any marker that might close it: no context, and the coverage is
+            # honestly unknown.
+            return ()
         except Exception as error:
             raise EvidenceStoreUnavailable("the evidence store could not be read") from error
         for index, entry in enumerate(following):
@@ -259,6 +265,8 @@ class EvidenceReads:
         next_from: int | None,
         grades_before: Mapping[str, Grade],
         context: tuple[EvidenceEntry, ...] = (),
+        *,
+        unreadable: int | None = None,
     ) -> dict[str, object]:
         verdict = verify(
             entries,
@@ -266,6 +274,7 @@ class EvidenceReads:
             from_sequence=from_sequence,
             to_sequence=bounded_end,
             grades_before=grades_before,
+            unreadable_at=unreadable,
         )
         versions = [str(item.body["policy_version"]) for item in entries if item.kind == "effect"]
         try:
@@ -324,13 +333,18 @@ class EvidenceReads:
         """
         if from_sequence == 1:
             return {}
-        earlier = _core_owned(
-            self._store.read_range(
-                scope,
-                from_sequence=1,
-                to_sequence=from_sequence - 1,
+        try:
+            earlier = _core_owned(
+                self._store.read_range(
+                    scope,
+                    from_sequence=1,
+                    to_sequence=from_sequence - 1,
+                )
             )
-        )
+        except UnreadableEntry:
+            # A prefix holding a line no entry can be read from does not
+            # verify, so it carries nothing either.
+            return {}
         verdict = verify(
             earlier,
             scope=scope,
@@ -345,6 +359,23 @@ class EvidenceReads:
             if entry.kind == "grade":
                 values[entry.connection_id] = Grade(str(entry.body["grade"]))
         return values
+
+
+def _range(
+    store: EvidenceStore, scope: str, from_sequence: int, to_sequence: int
+) -> tuple[tuple[EvidenceEntry, ...], int | None]:
+    """The entries of a range, and where in it a line no entry can be read from stands.
+
+    Such a line is a break the verifier declares (article 10), not a store
+    that could not be read: the entries the store could read on both sides of
+    it are served, and the verdict says `broken_at` its position.
+    """
+    try:
+        return _core_owned(
+            store.read_range(scope, from_sequence=from_sequence, to_sequence=to_sequence)
+        ), None
+    except UnreadableEntry as damage:
+        return _core_owned(damage.readable), int(damage.sequence)
 
 
 def _core_owned(entries: Iterable[object]) -> tuple[EvidenceEntry, ...]:

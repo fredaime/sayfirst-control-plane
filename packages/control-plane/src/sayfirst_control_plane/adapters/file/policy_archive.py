@@ -93,6 +93,15 @@ class FilePolicyArchive:
             return ArchivedPolicy(version, ArchiveState.present, bytes(content))
 
     def read(self, version: str) -> ArchivedPolicy:
+        """The bytes kept under `version`, or the state that says why there are none.
+
+        A version that is not a digest names no file this archive could hold:
+        it is `absent`, which an export and a reconciliation report, never an
+        exception out of either. The version comes from a stored entry, and a
+        historical effect may name any version at all (article 2).
+        """
+        if _VERSION.fullmatch(version) is None:
+            return ArchivedPolicy(version, ArchiveState.absent, None)
         target = self._path_of(version)
         with self._lock:
             return self._read_locked(version, target)

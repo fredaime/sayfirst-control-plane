@@ -190,7 +190,8 @@ class FileRecoveryJournal:
                         raise ValueError("the header names another scope")
                     continue
                 records.append(_read_record(document, scope, len(records) + 1))
-            except (ValueError, KeyError, TypeError) as error:
+            # A line nested deeper than the parser recurses is malformed too.
+            except (ValueError, KeyError, TypeError, RecursionError) as error:
                 raise RecoveryJournalUnavailable(
                     f"scope {scope!r}: journal line {index + 1} is not a usable record: {error}"
                 ) from error

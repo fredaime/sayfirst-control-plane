@@ -311,3 +311,90 @@ def test_an_authority_that_cannot_be_read_is_not_run_never_disagrees(tmp_path: P
         "policy_versions_damaged",
     ):
         assert document[member] is None, member
+
+
+def test_a_stored_value_the_comparison_cannot_read_is_not_run_never_a_refused_start(
+    tmp_path: Path,
+) -> None:
+    """S8: a historical discrepancy refuses no start; what cannot be compared says so."""
+    chain, decisions, _, writer = _life(tmp_path, "epoch-1")
+    position = decisions.append(_decision("decision-1"))
+    _effect(chain, _decision("decision-1"), position, "epoch-1")
+
+    class Unreadable:
+        def read(self, version: str) -> object:
+            raise ValueError("a stored value nobody can read")
+
+    writer._archive = Unreadable()  # type: ignore[assignment]
+
+    report = writer.reconcile_at_start("local")
+
+    assert report.state == "not_run"
+    assert report.effects_without_decision is None
+    assert writer.unreadable["local"] == (
+        "scope 'local': the comparison of contents met a stored value it cannot read (ValueError)"
+    )
+
+
+def test_a_loss_larger_than_one_entry_can_hold_is_split_and_each_decision_named_once() -> None:
+    """C4: every `unflushed` gap fits the bound of an entry, whatever the decisions' names."""
+    from types import SimpleNamespace
+
+    from sayfirst_control_plane.adapters.file import evidence_store as file_store
+    from sayfirst_control_plane.domain.evidence_chain import (
+        canonical_json,
+        chained,
+        entry_to_document,
+    )
+
+    missing = [
+        SimpleNamespace(
+            decision=SimpleNamespace(
+                decision_ref=f"{index:08d}" + "d" * 120, decided_at="2026-09-05T10:00:00Z"
+            ),
+            store_id="store:" + "s" * 120,
+            position=2**52 + index,
+        )
+        for index in range(recovery_module.GAP_ID_BOUND)
+    ]
+
+    chunks = list(recovery_module.unflushed_chunks(missing, "epoch-1"))
+
+    named = [identifier for body in chunks for identifier in body["decision_ids"]]
+    assert named == [item.decision.decision_ref for item in missing]
+    for body in chunks:
+        entry = chained(
+            EvidenceRecord("local", "gap", AT, "daemon", Principal("service", "daemon"), body),
+            None,
+        )
+        assert len(canonical_json(entry_to_document(entry))) + 1 <= file_store._ENTRY_BOUND
+
+
+def test_an_unreadable_value_around_the_closure_of_an_epoch_is_never_swallowed(
+    tmp_path: Path,
+) -> None:
+    """The losses of a dead life are declared or the start says why; never a quiet `not_run`."""
+    chain, decisions, _, writer = _life(tmp_path, "epoch-1")
+    writer.open_epoch("local")
+    decisions.append(_decision("decision-1"))
+    decisions.close()
+    second = RecoveryWriter(
+        chain,
+        FileDecisionStore(tmp_path / "evidence", recording_epoch="epoch-2"),
+        FileRecoveryJournal(tmp_path / "evidence"),
+        recording_epoch="epoch-2",
+        clock=lambda: AT,
+        daemon_grade=_daemon_grade("epoch-2"),
+    )
+
+    def refuses(record: EvidenceRecord) -> object:
+        raise ValueError("evidence entry exceeds the byte bound")
+
+    chain.append = refuses  # type: ignore[method-assign]
+
+    try:
+        second.reconcile_at_start("local")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a loss that could not be declared was answered as not_run")

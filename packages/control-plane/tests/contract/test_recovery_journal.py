@@ -71,3 +71,13 @@ def test_scopes_and_location_are_named(tmp_path: Path) -> None:
     assert journal.location().root == root / "recovery"
     assert journal.location().kind == "file"
     assert _file(root, "audit").stat().st_mode & 0o777 == 0o600
+
+
+def test_a_line_nested_past_the_parser_makes_the_journal_unavailable(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    journal = FileRecoveryJournal(root)
+    journal.open_epoch("local", "epoch-1", store_id="store-1", from_sequence=1)
+    with _file(root).open("ab") as stream:
+        stream.write(b"[" * 100_000 + b"\n")
+    with pytest.raises(RecoveryJournalUnavailable):
+        FileRecoveryJournal(root).open_epochs("local")

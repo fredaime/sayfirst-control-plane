@@ -349,6 +349,47 @@ status result carries it as a reconciliation `not_run` with every count null,
 because a store that cannot be read is no evidence that a decision is missing.
 Two daemons over one root are refused: the second exits `decision_store_unusable`.
 
+A chain is read the same way. A torn final line is dropped at the next append
+and declared as a `torn` gap; bytes after the last newline longer than any
+entry are no torn append, and are kept, ended with a newline, as a line that is
+no entry (the newline is the daemon's; the chain does not record that it added
+it). A complete line that does not recompute, or that cannot be read as an
+entry at all — bytes that are not JSON or not UTF-8, a document that is not an
+entry, an entry of another scope, a sequence past 2^53 − 1 (RFC 7493), a
+delegated principal or an instant the daemon cannot take as its own — is a
+break. So is an entry that is not where it says it is: where the chain stands
+moves only with an entry whose sequence is past the last one placed, and
+either within one of it for each line since that could not be placed, or,
+further on and below 2^52, carrying a hash that recomputes (a removed line,
+which the verifier reports as a gap); any other entry is declared one past the
+line before it and moves nothing. A line whose sequence was altered therefore
+hides none of the entries after it. Because a jump lands below 2^52, at least
+2^52 sequences remain after any placed entry for the entries that follow it,
+which the reader places in turn; the daemon refuses to write past 2^53 − 1, a
+bound a file of fewer than 2^52 lines never brings it to.
+What it does not catch is a line forged with a hash recomputed for it — the
+recipe takes no key — which moves the chain like a removal would, and can leave
+the entries after it declared out of their place (see the integrity grades in
+`SECURITY.md`). The daemon keeps recording after a break, at the next sequence
+(an entry following a line it cannot place names it by the SHA-256 of its
+bytes); every read and export whose range covers it answers `broken_at` at its
+position beside the entries it could read on both sides; and the line is never
+removed or repaired. An append places its entry from the last whole read or
+write of the chain while the file is still that file ending with that line,
+and from its last two lines when nothing is known yet; it reads the whole file
+again only when neither tells it where the chain stands. A start over such a
+chain is not refused: it names the file and the line on standard error
+(`evidence chain: PATH: line N (…) is not a readable entry; …`), closes every
+epoch a dead process left open and names, in `unflushed` gaps each within the
+bound of an entry, every decision of it with no readable effect — one whose
+effect was on the damaged line included — over the entries it can read; the
+status result carries that scope's reconciliation as `not_run`, because a
+chain that cannot be read whole is no basis for a comparison of contents. A
+value the comparison of contents itself cannot read ends that comparison
+`not_run`, named on standard error by its kind; nothing that declares a loss is
+covered by that, and no line of a chain refuses a start. An effect naming a
+policy version that is not a digest finds that version `absent` in the archive.
+
 `policy/<hex>.toml` is the archive of every policy version a decision has
 named: the exact bytes the authority read, under the SHA-256 of those bytes,
 written once and never rewritten. The version the daemon starts on is archived

@@ -228,7 +228,8 @@ class FileDecisionStore:
                 line = stream.readline()
             try:
                 return _read_envelope(json.loads(line), scope).decision
-            except (ValueError, KeyError, TypeError) as error:
+            # A line nested deeper than the parser recurses is malformed too.
+            except (ValueError, KeyError, TypeError, RecursionError) as error:
                 state.unusable = f"the record at offset {offset} is malformed: {error}"
                 raise DecisionStoreUnavailable(f"scope {scope!r}: {state.unusable}") from error
 
@@ -354,7 +355,7 @@ class FileDecisionStore:
                     offsets[reference] = offset
                     positions[reference] = DecisionPosition(store_id, envelope.position)
                     next_position = envelope.position + 1
-            except (ValueError, KeyError, TypeError, AssertionError) as error:
+            except (ValueError, KeyError, TypeError, AssertionError, RecursionError) as error:
                 unusable = f"line {index + 1} is not a usable record: {error}"
                 break
             offset += len(line) + 1

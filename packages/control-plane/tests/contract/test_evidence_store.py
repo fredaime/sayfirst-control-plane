@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -13,8 +18,10 @@ from sayfirst_control_plane.adapters.memory.evidence_store import InMemoryEviden
 from sayfirst_control_plane.domain.evidence_chain import (
     EvidenceRecord,
     Principal,
+    UnreadableEntry,
     canonical_json,
     chained,
+    chained_after_unreadable,
     entry_to_document,
     verify,
 )
@@ -224,3 +231,391 @@ def test_the_torn_recovery_never_removes_a_complete_entry(tmp_path: Path) -> Non
     entries = store.read_range("local", from_sequence=1)
     assert entries[0] == first
     assert entries[1] == second
+
+
+def _alter(line: bytes, how: str) -> bytes:
+    """One byte of a stored line changed, so that it holds no entry of `local` any more."""
+    altered = bytearray(line)
+    if how == "json":
+        altered[0] = ord("x")
+    elif how == "utf8":
+        altered[line.index(b'"kind":"') + len(b'"kind":"')] = 0xFF
+    elif how == "shape":
+        altered[line.index(b'"sequence"') + len(b'"sequenc')] = ord("f")
+    elif how == "scope":
+        altered[line.index(b'"scope":"local"') + len(b'"scope":"loca')] = ord("m")
+    else:  # pragma: no cover - the parametrisation names every way
+        raise AssertionError(how)
+    assert len(altered) == len(line)
+    return bytes(altered)
+
+
+@pytest.mark.parametrize("how", ["json", "utf8", "shape", "scope"])
+def test_an_append_after_an_unreadable_last_line_keeps_recording_and_declares_it(
+    tmp_path: Path, how: str
+) -> None:
+    """Article 10: a line no entry can be read from is a break, never a stopped recorder."""
+    store = FileEvidenceStore(tmp_path / "unreadable", clock=FixedClock())
+    first = store.append(record())
+    store.append(record())
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    damaged = _alter(lines[-1], how)
+    target.write_bytes(b"\n".join((*lines[:-1], damaged)) + b"\n")
+
+    assert store.latest_sequence("local") == 2
+    third = store.append(record())
+
+    assert third.sequence == 3
+    assert third.previous_hash == hashlib.sha256(damaged).hexdigest()
+    assert store.latest_sequence("local") == 3
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 2
+    assert raised.value.where.startswith(f"{target}: line 2 (")
+    assert raised.value.readable == (first, third)
+    assert store.read_range("local", from_sequence=3) == (third,)
+    assert store.read_range("local", from_sequence=1, to_sequence=1) == (first,)
+    verdict = verify(
+        raised.value.readable,
+        scope="local",
+        from_sequence=1,
+        to_sequence=3,
+        grades_before={},
+        unreadable_at=raised.value.sequence,
+    )
+    assert (verdict.condition.value, verdict.sequence) == ("broken_at", 2)
+
+
+def test_an_unreadable_line_in_the_middle_is_named_and_what_follows_it_is_read(
+    tmp_path: Path,
+) -> None:
+    store = FileEvidenceStore(tmp_path / "middle", clock=FixedClock())
+    entries = [store.append(record()) for _ in range(4)]
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    lines[1] = _alter(lines[1], "json")
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    fifth = store.append(record())
+
+    assert fifth.sequence == 5
+    assert fifth.previous_hash == entries[3].entry_hash
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 2
+    assert raised.value.readable == (entries[0], entries[2], entries[3], fifth)
+
+
+def test_a_file_of_unreadable_lines_is_counted_from_the_start(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "garbage", clock=FixedClock())
+    target = store.location().scope_path("local")
+    assert target is not None
+    target.write_bytes(b"not an entry\n\n")
+
+    assert store.latest_sequence("local") == 2
+    first = store.append(record())
+
+    assert first.sequence == 3
+    assert first.previous_hash == hashlib.sha256(b"").hexdigest()
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert (raised.value.sequence, raised.value.readable) == (1, (first,))
+
+
+def test_an_entry_out_of_sequence_order_is_a_break_and_the_next_append_follows_it(
+    tmp_path: Path,
+) -> None:
+    """Article 10: a readable entry that does not follow its predecessor stands where it is."""
+    store = FileEvidenceStore(tmp_path / "order", clock=FixedClock())
+    entries = [store.append(record()) for _ in range(3)]
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    lines[-1] = lines[-1].replace(b'"sequence":3', b'"sequence":2')
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    assert store.latest_sequence("local") == 3
+    fourth = store.append(record())
+
+    assert fourth.sequence == 4
+    assert fourth.previous_hash == hashlib.sha256(lines[-1]).hexdigest()
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 3
+    assert "out of sequence order" in raised.value.where
+    assert raised.value.readable == (entries[0], entries[1], fourth)
+
+
+def test_an_instant_the_core_cannot_take_is_a_line_that_is_no_entry(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "instant", clock=FixedClock())
+    first = store.append(record())
+    store.append(record())
+    target = store.location().scope_path("local")
+    assert target is not None
+    lines = target.read_bytes().splitlines()
+    lines[-1] = re.sub(
+        rb'"recorded_at":"[^"]+"', b'"recorded_at":"0001-01-01T00:00:00+23:59"', lines[-1]
+    )
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    third = store.append(record())
+
+    assert third.sequence == 3
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert (raised.value.sequence, raised.value.readable) == (2, (first, third))
+
+
+def test_a_tail_longer_than_any_entry_is_kept_and_becomes_a_break(tmp_path: Path) -> None:
+    """Article 3: bytes no append could have written are not dropped as a torn append."""
+    store = FileEvidenceStore(tmp_path / "long-tail", clock=FixedClock())
+    first = store.append(record())
+    target = store.location().scope_path("local")
+    assert target is not None
+    tail = b"\x00" * (file_store._ENTRY_BOUND + 1)
+    with target.open("ab") as stream:
+        stream.write(tail)
+
+    second = store.append(record())
+
+    assert second.sequence == 3
+    assert second.previous_hash == hashlib.sha256(tail).hexdigest()
+    assert tail + b"\n" in target.read_bytes()
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert (raised.value.sequence, raised.value.readable) == (2, (first, second))
+
+
+def _chain_of(store: FileEvidenceStore, count: int) -> tuple[Path, list]:  # type: ignore[type-arg]
+    entries = [store.append(record()) for _ in range(count)]
+    target = store.location().scope_path("local")
+    assert target is not None
+    return target, entries
+
+
+def test_a_raised_sequence_names_its_own_line_and_the_entries_after_it_stay_served(
+    tmp_path: Path,
+) -> None:
+    """A line whose sequence jumps without a hash that recomputes is out of place, not an anchor."""
+    store = FileEvidenceStore(tmp_path / "raised", clock=FixedClock())
+    target, entries = _chain_of(store, 6)
+    lines = target.read_bytes().splitlines()
+    lines[2] = lines[2].replace(b'"sequence":3', b'"sequence":9')
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 3
+    assert raised.value.where.startswith(f"{target}: line 3 (")
+    assert raised.value.readable == (entries[0], entries[1], *entries[3:])
+    assert store.append(record()).sequence == 7
+
+
+def test_a_lowered_sequence_one_line_in_keeps_every_later_entry_served(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "lowered", clock=FixedClock())
+    target, entries = _chain_of(store, 8)
+    lines = target.read_bytes().splitlines()
+    lines[1] = lines[1].replace(b'"sequence":2', b'"sequence":3')
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 2
+    assert raised.value.readable == (entries[0], *entries[2:])
+
+
+def test_a_byte_turned_newline_splits_one_line_and_hides_nothing_after_it(tmp_path: Path) -> None:
+    """One byte become 0x0A makes two lines of one; the entries after it stay where they are."""
+    store = FileEvidenceStore(tmp_path / "split", clock=FixedClock())
+    target, entries = _chain_of(store, 6)
+    raw = bytearray(target.read_bytes())
+    lines = bytes(raw).split(b"\n")
+    raw[len(lines[0]) + 1 + len(lines[1]) + 1 + 40] = 0x0A
+    target.write_bytes(bytes(raw))
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 3
+    assert raised.value.readable == (entries[0], entries[1], *entries[3:])
+    seventh = store.append(record())
+    assert seventh.sequence == 7
+    assert seventh.previous_hash == entries[5].entry_hash
+
+
+@pytest.mark.parametrize("index", [2, -1])
+def test_a_sequence_past_every_reader_s_integers_is_no_entry(tmp_path: Path, index: int) -> None:
+    store = FileEvidenceStore(tmp_path / "digits", clock=FixedClock())
+    target, entries = _chain_of(store, 5)
+    lines = target.read_bytes().splitlines()
+    held = json.loads(lines[index])["sequence"]
+    lines[index] = lines[index].replace(b'"sequence":%d' % held, b'"sequence":' + b"9" * 4300)
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    sixth = store.append(record())
+
+    assert sixth.sequence == 6
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == held
+    assert store.latest_sequence("local") == 6
+
+
+def test_a_read_the_host_answers_in_parts_still_reads_the_whole_chain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A single `pread` answers at most about 2 GB on Linux; the store reads to the end."""
+    store = FileEvidenceStore(tmp_path / "parts", clock=FixedClock())
+    target, entries = _chain_of(store, 40)
+    lines = target.read_bytes().splitlines()
+    lines[-1] = b"x" + lines[-1][1:]
+    target.write_bytes(b"\n".join(lines) + b"\n")
+    whole = os.pread
+
+    def in_parts(descriptor: int, length: int, offset: int) -> bytes:
+        return whole(descriptor, min(length, 4096), offset)
+
+    monkeypatch.setattr(file_store.os, "pread", in_parts)
+
+    assert store.latest_sequence("local") == 40
+    assert store.append(record()).sequence == 41
+
+
+def test_an_append_to_an_intact_chain_reads_its_tail_and_not_the_whole_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cost: the first append and head of a life are what they were before damage was read."""
+    store = FileEvidenceStore(tmp_path / "tail", clock=FixedClock())
+    _chain_of(store, 50)
+    again = FileEvidenceStore(tmp_path / "tail", clock=FixedClock())
+
+    def whole_file(*_: object) -> object:
+        raise AssertionError("the whole chain was read for an intact tail")
+
+    monkeypatch.setattr(file_store, "_scan", whole_file)
+
+    assert again.latest_sequence("local") == 50
+    assert again.append(record()).sequence == 51
+    os.utime(again.location().scope_path("local"))  # type: ignore[arg-type]
+    assert again.append(record()).sequence == 52
+
+
+def _forged(sequence: int) -> bytes:
+    """A line whose own hash recomputes at any sequence: the recipe takes no key."""
+    entry = chained_after_unreadable(record(), position=sequence - 1, stored=b"x")
+    return canonical_json(entry_to_document(entry))
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_two_last_lines_given_lower_sequences_do_not_place_the_next_append(
+    tmp_path: Path, warm: bool
+) -> None:
+    """The tail alone is no proof of where the chain stands: the append lands where it is read."""
+    store = FileEvidenceStore(tmp_path / "pair", clock=FixedClock())
+    target, _ = _chain_of(store, 40)
+    if warm:
+        store.read_range("local", from_sequence=1)
+    lines = target.read_bytes().splitlines()
+    lines[-2] = lines[-2].replace(b'"sequence":39', b'"sequence":2')
+    lines[-1] = lines[-1].replace(b'"sequence":40', b'"sequence":3')
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    later = [store.append(record()) for _ in range(3)]
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 39
+    assert [entry.sequence for entry in later] == [41, 42, 43]
+    assert {e.entry_hash for e in later} <= {e.entry_hash for e in raised.value.readable}
+
+
+def test_a_principal_nested_past_what_the_core_rebuilds_is_no_entry(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "via", clock=FixedClock())
+    target, entries = _chain_of(store, 4)
+    lines = target.read_bytes().splitlines()
+    via: dict[str, object] = {"kind": "user", "id": "x", "via": []}
+    for _ in range(300):
+        via = {"kind": "user", "id": "x", "via": [via]}
+    document = json.loads(lines[2])
+    document["principal"] = via
+    lines[2] = canonical_json(document)
+    target.write_bytes(b"\n".join(lines) + b"\n")
+
+    fifth = store.append(record())
+
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 3
+    assert raised.value.readable == (entries[0], entries[1], entries[3], fifth)
+
+
+def test_a_forged_entry_at_the_bound_is_not_placed_and_nothing_is_written_past_it(
+    tmp_path: Path,
+) -> None:
+    """An entry no successor could follow is declared; every append stays readable."""
+    store = FileEvidenceStore(tmp_path / "bound", clock=FixedClock())
+    target, _ = _chain_of(store, 3)
+    with target.open("ab") as stream:
+        stream.write(_forged(2**53 - 1) + b"\n")
+
+    later = [store.append(record()) for _ in range(2)]
+
+    assert [entry.sequence for entry in later] == [5, 6]
+    assert store.latest_sequence("local") == 6
+    with pytest.raises(UnreadableEntry) as raised:
+        store.read_range("local", from_sequence=1)
+    assert raised.value.sequence == 4
+    assert {e.entry_hash for e in later} <= {e.entry_hash for e in raised.value.readable}
+
+
+def test_a_forged_jump_in_the_middle_does_not_hide_the_appends_after_it(tmp_path: Path) -> None:
+    store = FileEvidenceStore(tmp_path / "jump", clock=FixedClock())
+    target, _ = _chain_of(store, 12)
+    store.read_range("local", from_sequence=1)
+    lines = target.read_bytes().splitlines()
+    target.write_bytes(b"\n".join([*lines[:5], _forged(10**9), *lines[5:]]) + b"\n")
+
+    later = [store.append(record()) for _ in range(3)]
+
+    try:
+        served = store.read_range("local", from_sequence=1)
+    except UnreadableEntry as damage:
+        served = damage.readable
+    assert {e.entry_hash for e in later} <= {e.entry_hash for e in served}
+
+
+_JUST_UNDER_EACH_BOUND = [
+    *(2**52 + offset for offset in (-3, -2, -1, 0, 1)),
+    *(2**53 + offset for offset in (-3, -2, -1, 0, 1)),
+]
+
+
+@pytest.mark.parametrize("where", ["end", "middle"])
+@pytest.mark.parametrize("sequence", _JUST_UNDER_EACH_BOUND)
+@pytest.mark.parametrize("warm", [False, True])
+def test_every_append_after_a_forged_entry_near_a_bound_is_placed_and_served(
+    tmp_path: Path, where: str, sequence: int, warm: bool
+) -> None:
+    """No line, forged or not, leaves the store writing what its own reader will not place."""
+    store = FileEvidenceStore(tmp_path / "near", clock=FixedClock())
+    target, _ = _chain_of(store, 8)
+    lines = target.read_bytes().splitlines()
+    forged = _forged(sequence)
+    lines = [*lines, forged] if where == "end" else [*lines[:4], forged, *lines[4:]]
+    target.write_bytes(b"\n".join(lines) + b"\n")
+    if warm:
+        with contextlib.suppress(UnreadableEntry):
+            store.read_range("local", from_sequence=1)
+
+    later = [store.append(record()) for _ in range(4)]
+
+    assert all(entry.sequence <= 2**53 - 1 for entry in later)
+    assert [b.sequence - a.sequence for a, b in pairwise(later)] == [1, 1, 1]
+    assert store.latest_sequence("local") == later[-1].sequence
+    try:
+        served = store.read_range("local", from_sequence=later[0].sequence)
+    except UnreadableEntry as damage:
+        served = damage.readable
+    assert [entry.entry_hash for entry in served] == [entry.entry_hash for entry in later]

@@ -247,3 +247,14 @@ def test_a_torn_tail_that_does_not_parse_is_skipped_by_the_walk_not_raised(tmp_p
         stream.write(b'{"storage_version": 1, "scope": "local", "posi')
     reopened = FileDecisionStore(root)
     assert [item.decision.decision_ref for item in reopened.scan("local")] == ["decision-0"]
+
+
+def test_a_line_nested_past_the_parser_makes_the_scope_unavailable(tmp_path: Path) -> None:
+    """R4: a line the parser cannot descend is malformed, never an exception out of a read."""
+    root = tmp_path / "evidence"
+    FileDecisionStore(root).append(_decision("decision-1"))
+    with _file(root).open("ab") as stream:
+        stream.write(b"[" * 100_000 + b"\n")
+    reopened = FileDecisionStore(root)
+    with pytest.raises(DecisionStoreUnavailable):
+        reopened.get("local", "decision-1")
