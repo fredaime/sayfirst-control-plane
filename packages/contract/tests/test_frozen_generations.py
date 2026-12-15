@@ -224,3 +224,21 @@ def test_the_build_check_names_each_failure_and_fails(
     )
     assert "generations/1/digests.json (missing)" in printed
     assert "Traceback" not in printed
+
+
+@pytest.mark.parametrize("unreadable", ["domain/attributes.json", "digests.json"])
+def test_the_frozen_guard_names_a_file_it_cannot_read_without_raising(
+    tmp_path: Path, unreadable: str
+) -> None:
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads a file whatever its mode")
+    contracts = _planted_copy(tmp_path)
+    target = contracts / "generations" / "1" / unreadable
+    target.chmod(0)
+    try:
+        failures = frozen_generation_failures(1, contracts)
+    finally:
+        target.chmod(0o644)
+    assert f"{unreadable} (unreadable)" in failures, failures

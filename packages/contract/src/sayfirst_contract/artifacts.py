@@ -157,8 +157,9 @@ def frozen_generation_failures(
     digest_kind = _kind(digest_file)
     if digest_kind != "file":
         failures.append(f"digests.json ({_described(digest_kind)})")
+    elif (raw := _bytes_of(digest_file)) is None:
+        failures.append("digests.json (unreadable)")
     else:
-        raw = digest_file.read_bytes()
         if hashlib.sha256(raw).hexdigest() != pinned:
             failures.append("digests.json")
         try:
@@ -172,7 +173,9 @@ def frozen_generation_failures(
         kind = _kind_along(root, relative)
         if kind != "file":
             failures.append(f"{relative} ({_described(kind)})")
-        elif hashlib.sha256(_at(root, relative).read_bytes()).hexdigest() != expected:
+        elif (content := _bytes_of(_at(root, relative))) is None:
+            failures.append(f"{relative} (unreadable)")
+        elif hashlib.sha256(content).hexdigest() != expected:
             failures.append(relative)
     named = {*listed, "digests.json"}
     for relative, kind in _entries_below(root, named):
@@ -220,6 +223,14 @@ def _kind(entry: Traversable) -> str:
     if entry.is_dir():
         return "directory"
     return "file" if entry.is_file() else "missing"
+
+
+def _bytes_of(entry: Traversable) -> bytes | None:
+    """The bytes of a file, or `None` where this process may not read them."""
+    try:
+        return entry.read_bytes()
+    except OSError:
+        return None
 
 
 def _at(root: Traversable, relative: str) -> Traversable:

@@ -74,8 +74,8 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   The check (`build_contract.py --check`, and the tests) names, without
   raising, a pinned file that is a link even to identical bytes, a link or a
   directory nothing pinned lives in (a `__pycache__` included), a missing or
-  unreadable `digests.json`, and any tree beside the frozen ones under
-  `generations/`.
+  unreadable `digests.json`, a file it may not read, and any tree beside the
+  frozen ones under `generations/`.
   `domain_schema`, `load_scenarios` and the kit's validators take the
   generation to read.
 - **Generation 2 bounds text a caller chooses**, on the two request schemas
