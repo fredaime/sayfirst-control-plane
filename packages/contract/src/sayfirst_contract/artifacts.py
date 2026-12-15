@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from functools import cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
+from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
@@ -136,29 +137,131 @@ def frozen_generation_failures(
     """Every way the frozen tree of `generation` differs from the tree it pins.
 
     Empty when the tree is intact: its `digests.json` has the pinned digest,
-    every file that digest file names has the digest it names, and the tree
-    holds no file it does not name. Each failure names the file. `contracts`
-    is the contract root to look in, this distribution's own by default.
+    every file that digest file names has the digest it names and is a regular
+    file reached through regular directories, and the tree holds nothing it
+    does not name — no other file, no directory nothing pinned lives in (a
+    `__pycache__` included), no link, dangling or not. A link to identical
+    bytes is still a failure: the tree is the bytes published under those
+    names, and a link makes what is read there depend on something outside it.
+    Each failure names the entry; nothing here raises on a tree that is not
+    the one pinned. `contracts` is the contract root to look in, this
+    distribution's own by default.
     """
     pinned = FROZEN_GENERATIONS[generation]
     root = (contracts or _root()).joinpath(_GENERATIONS, str(generation))
+    if _kind(root) != "directory":
+        return (f". ({_described(_kind(root))})",)
     failures: list[str] = []
+    listed: dict[str, object] = {}
     digest_file = root.joinpath("digests.json")
-    raw = digest_file.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != pinned:
-        failures.append("digests.json")
-    listed = json.loads(raw)["artifacts"]
+    digest_kind = _kind(digest_file)
+    if digest_kind != "file":
+        failures.append(f"digests.json ({_described(digest_kind)})")
+    else:
+        raw = digest_file.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != pinned:
+            failures.append("digests.json")
+        try:
+            read = json.loads(raw)["artifacts"]
+            if not isinstance(read, dict):
+                raise TypeError("artifacts is not an object")
+            listed = read
+        except (ValueError, KeyError, TypeError):
+            failures.append("digests.json (unreadable)")
     for relative, expected in sorted(listed.items()):
-        target = root.joinpath(*relative.split("/"))
-        if not target.is_file():
-            failures.append(f"{relative} (missing)")
-        elif hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+        kind = _kind_along(root, relative)
+        if kind != "file":
+            failures.append(f"{relative} ({_described(kind)})")
+        elif hashlib.sha256(_at(root, relative).read_bytes()).hexdigest() != expected:
             failures.append(relative)
-    present = set(_files_below(root))
-    failures.extend(
-        f"{relative} (not pinned)" for relative in sorted(present - {*listed, "digests.json"})
-    )
+    named = {*listed, "digests.json"}
+    for relative, kind in _entries_below(root, named):
+        if relative in named:
+            continue
+        failures.append(
+            f"{relative} (not pinned)"
+            if kind in {"file", "directory"}
+            else f"{relative} ({_described(kind)})"
+        )
     return tuple(failures)
+
+
+def unpublished_generation_trees(contracts: Traversable | None = None) -> tuple[str, ...]:
+    """Every entry beside the frozen trees that is not one of them.
+
+    `generations/` holds one directory per generation in `FROZEN_GENERATIONS`
+    and nothing else. A tree beside them — `generations/3`, `generations/1.0`
+    — is read by nobody and checked by nothing, so it is a failure by name
+    rather than a tree a later change could start reading unchecked.
+    """
+    root = (contracts or _root()).joinpath(_GENERATIONS)
+    if _kind(root) == "missing":
+        return ()
+    if _kind(root) != "directory":
+        return (f"{_GENERATIONS} ({_described(_kind(root))})",)
+    frozen = {str(generation) for generation in FROZEN_GENERATIONS}
+    return tuple(
+        f"{_GENERATIONS}/{item.name} (not a frozen generation)"
+        for item in sorted(root.iterdir(), key=lambda entry: entry.name)
+        if item.name not in frozen or _kind(item) != "directory"
+    )
+
+
+def _kind(entry: Traversable) -> str:
+    """What `entry` is, without following a link where the tree is on a file system."""
+    if isinstance(entry, Path):
+        if entry.is_symlink():
+            return "link"
+        if not entry.exists():
+            return "missing"
+        if entry.is_dir():
+            return "directory"
+        return "file" if entry.is_file() else "special"
+    if entry.is_dir():
+        return "directory"
+    return "file" if entry.is_file() else "missing"
+
+
+def _at(root: Traversable, relative: str) -> Traversable:
+    return root.joinpath(*relative.split("/"))
+
+
+def _kind_along(root: Traversable, relative: str) -> str:
+    """The kind of the entry at `relative`, or of the first parent that is no directory."""
+    parts = relative.split("/")
+    entry = root
+    for depth, part in enumerate(parts):
+        entry = entry.joinpath(part)
+        kind = _kind(entry)
+        if depth < len(parts) - 1 and kind != "directory":
+            return "missing" if kind == "missing" else f"parent {kind}"
+    return _kind(entry)
+
+
+def _described(kind: str) -> str:
+    return {
+        "missing": "missing",
+        "link": "a link, not a regular file",
+        "special": "not a regular file",
+        "directory": "a directory, not a regular file",
+    }.get(kind, f"reached through a {kind.removeprefix('parent ')}, not a directory")
+
+
+def _entries_below(root: Traversable, named: set[str], prefix: str = "") -> list[tuple[str, str]]:
+    """Every entry below `root`, a directory nothing named lives in reported whole."""
+    found: list[tuple[str, str]] = []
+    for item in sorted(root.iterdir(), key=lambda entry: entry.name):
+        relative = f"{prefix}{item.name}"
+        kind = _kind(item)
+        if kind == "directory":
+            inside = f"{relative}/"
+            if any(name.startswith(inside) for name in named):
+                found.extend(_entries_below(item, named, inside))
+            else:
+                found.append((inside, kind))
+        else:
+            found.append((relative, kind))
+    return found
 
 
 def frozen_generation_files(generation: int) -> tuple[str, ...]:

@@ -21,6 +21,7 @@ from sayfirst_contract.artifacts import (  # noqa: E402
     DOMAIN_SCHEMAS,
     FROZEN_GENERATIONS,
     frozen_generation_failures,
+    unpublished_generation_trees,
 )
 from sayfirst_contract.binding.http_unix_socket.routes import (  # noqa: E402
     ACCEPT_HEADER,
@@ -311,10 +312,13 @@ def frozen_failures() -> tuple[str, ...]:
     is no longer current is the tree it was published as (article 13), so the
     one thing this script does with one is check it, in both modes.
     """
-    return tuple(
-        f"generations/{generation}/{failure}"
-        for generation in sorted(FROZEN_GENERATIONS)
-        for failure in frozen_generation_failures(generation)
+    return (
+        *unpublished_generation_trees(),
+        *(
+            f"generations/{generation}/{failure}"
+            for generation in sorted(FROZEN_GENERATIONS)
+            for failure in frozen_generation_failures(generation)
+        ),
     )
 
 

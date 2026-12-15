@@ -26,6 +26,7 @@ from sayfirst_contract.artifacts import (
     frozen_generation_files,
     generation_root,
     load_json,
+    unpublished_generation_trees,
 )
 
 #: The SHA-256 of `digests.json` as release 0.3.3 published it, the last
@@ -121,3 +122,105 @@ def test_a_generation_this_distribution_does_not_publish_is_not_read() -> None:
         domain_schema("decision-ask-request", unpublished)
     with pytest.raises(KeyError, match="not published"):
         generation_root(0)
+
+
+def test_the_frozen_guard_catches_a_pinned_file_replaced_by_a_link_to_the_same_bytes(
+    tmp_path: Path,
+) -> None:
+    """The tree is its bytes under its names: a link makes them depend on another file."""
+    contracts = _planted_copy(tmp_path)
+    target = contracts / "generations" / "1" / "domain" / "attributes.json"
+    elsewhere = tmp_path / "attributes.json"
+    elsewhere.write_bytes(target.read_bytes())
+    target.unlink()
+    target.symlink_to(elsewhere)
+    assert frozen_generation_failures(1, contracts) == (
+        "domain/attributes.json (a link, not a regular file)",
+    )
+
+
+def test_the_frozen_guard_catches_a_directory_replaced_by_a_link(tmp_path: Path) -> None:
+    contracts = _planted_copy(tmp_path)
+    recipes = contracts / "generations" / "1" / "domain" / "recipes"
+    elsewhere = tmp_path / "recipes"
+    shutil.move(recipes, elsewhere)
+    recipes.symlink_to(elsewhere, target_is_directory=True)
+    failures = frozen_generation_failures(1, contracts)
+    assert "domain/recipes (a link, not a regular file)" in failures
+    assert any(item.startswith("domain/recipes/policy-evaluation-v1.md (") for item in failures)
+
+
+def test_the_frozen_guard_catches_a_dangling_link(tmp_path: Path) -> None:
+    contracts = _planted_copy(tmp_path)
+    (contracts / "generations" / "1" / "domain" / "gone.json").symlink_to(tmp_path / "nowhere")
+    assert frozen_generation_failures(1, contracts) == (
+        "domain/gone.json (a link, not a regular file)",
+    )
+
+
+def test_the_frozen_guard_catches_a_cache_directory(tmp_path: Path) -> None:
+    contracts = _planted_copy(tmp_path)
+    cache = contracts / "generations" / "1" / "domain" / "__pycache__"
+    cache.mkdir()
+    (cache / "planted.cpython-313.pyc").write_bytes(b"")
+    assert frozen_generation_failures(1, contracts) == ("domain/__pycache__/ (not pinned)",)
+
+
+def test_the_frozen_guard_names_a_missing_digest_file_without_raising(tmp_path: Path) -> None:
+    contracts = _planted_copy(tmp_path)
+    (contracts / "generations" / "1" / "digests.json").unlink()
+    failures = frozen_generation_failures(1, contracts)
+    assert failures[0] == "digests.json (missing)"
+
+
+def test_the_frozen_guard_names_an_unreadable_digest_file_without_raising(tmp_path: Path) -> None:
+    contracts = _planted_copy(tmp_path)
+    (contracts / "generations" / "1" / "digests.json").write_text("{", encoding="utf-8")
+    assert frozen_generation_failures(1, contracts)[:2] == (
+        "digests.json",
+        "digests.json (unreadable)",
+    )
+
+
+def test_a_tree_beside_the_frozen_ones_is_named(tmp_path: Path) -> None:
+    contracts = _planted_copy(tmp_path)
+    generations = contracts / "generations"
+    shutil.copytree(generations / "1", generations / "3")
+    (generations / "1.0").mkdir()
+    (generations / "notes.txt").write_text("planted\n", encoding="utf-8")
+    assert unpublished_generation_trees(contracts) == (
+        "generations/1.0 (not a frozen generation)",
+        "generations/3 (not a frozen generation)",
+        "generations/notes.txt (not a frozen generation)",
+    )
+    assert unpublished_generation_trees() == ()
+
+
+def test_the_build_check_names_each_failure_and_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`build_contract.py --check` alone sees all of the above, by name, with no traceback."""
+    import importlib.util
+    import sys
+
+    import sayfirst_contract.artifacts as artifacts
+
+    script = Path(__file__).parents[1] / "scripts" / "build_contract.py"
+    spec = importlib.util.spec_from_file_location("build_contract_under_test", script)
+    assert spec is not None and spec.loader is not None
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+
+    contracts = _planted_copy(tmp_path)
+    generations = contracts / "generations"
+    (generations / "3").mkdir()
+    (generations / "1" / "digests.json").unlink()
+    monkeypatch.setattr(artifacts, "_root", lambda: contracts)
+    monkeypatch.setattr(sys, "argv", ["build_contract.py", "--check"])
+    assert build.main() == 1
+    printed = capsys.readouterr().err
+    assert "frozen generation differs from its pin: generations/3 (not a frozen generation)" in (
+        printed
+    )
+    assert "generations/1/digests.json (missing)" in printed
+    assert "Traceback" not in printed
