@@ -193,6 +193,11 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   ask included, and a generation of thousands of digits is named in a
   bounded message. A `SUDO_UID` that is not at most ten ASCII digits is no
   uid, instead of a traceback.
+- The fake refuses as the daemon does a delegation `status` that is empty
+  or not text, `correlation`, `delegation` and `reason` sent as `null`, and
+  a read whose query names `contract_generation` twice, and reads a
+  generation written `2.0` or `1e0` as the integer it is; a test compares
+  the two answer by answer.
 - The scenario set of generation 2 adds `correlation_refused`,
   `delegation_refused` and `reason_refused`. The daemon
   and the fake replay the set of each generation they serve, the client

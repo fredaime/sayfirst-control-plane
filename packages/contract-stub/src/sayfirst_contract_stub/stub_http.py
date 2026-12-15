@@ -77,11 +77,26 @@ def _problem(code: ProblemCode, message: str, *, member: str | None = None) -> P
     return Problem(code, message, problem_retryable(code), CONTRACT_GENERATION, member)
 
 
+def _published_integer(value: object) -> int | None:
+    """The integer the published schemas read `value` as (6.1.1), or `None`.
+
+    JSON has one number type: `2.0` and `1e0` are the integers 2 and 1 to the
+    schema, as the daemon reads them. A boolean is never one.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
 def _generation_problem(document: object) -> Problem | None:
     if not isinstance(document, dict) or "contract_generation" not in document:
         return _problem(ProblemCode.GENERATION_MISSING, "contract_generation is required")
-    generation = document["contract_generation"]
-    if not isinstance(generation, int) or isinstance(generation, bool):
+    generation = _published_integer(document["contract_generation"])
+    if generation is None:
         return _problem(ProblemCode.GENERATION_UNREADABLE, "contract_generation is not an integer")
     if generation not in SUPPORTED_GENERATIONS:
         return _problem(ProblemCode.GENERATION_UNSUPPORTED, "contract_generation is not supported")
@@ -90,7 +105,8 @@ def _generation_problem(document: object) -> Problem | None:
 
 def _query_document(query: dict[str, list[str]]) -> dict[str, object]:
     document: dict[str, object] = {}
-    if "contract_generation" in query:
+    # A member written twice is no member, as the daemon reads a query.
+    if len(query.get("contract_generation", ())) == 1:
         raw = query["contract_generation"][0]
         try:
             document["contract_generation"] = int(raw)
@@ -189,13 +205,14 @@ class _Handler(BaseHTTPRequestHandler):
         and in the oldest one served otherwise.
         """
         query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-        if _generation_problem(_query_document(query)) is None and "contract_generation" in query:
-            self.generation = int(query["contract_generation"][0])
+        document = _query_document(query)
+        if _generation_problem(document) is None:
+            self.generation = int(document["contract_generation"])  # type: ignore[call-overload]
 
     def _generation_problem(self, document: object) -> Problem | None:
         problem = _generation_problem(document)
         if problem is None and isinstance(document, dict):
-            self.generation = int(document["contract_generation"])  # type: ignore[call-overload]
+            self.generation = _published_integer(document["contract_generation"])
         return problem
 
     def _send(self, status: int, document: object) -> None:
@@ -514,6 +531,12 @@ class _Handler(BaseHTTPRequestHandler):
                 member="arguments_digest",
             )
         generation = self.generation or CONTRACT_GENERATION
+        for member in ("correlation", "delegation"):
+            # The schema types each as present-or-absent, never `null`.
+            if member in document and document[member] is None:
+                return _problem(
+                    ProblemCode.REQUEST_MALFORMED, f"{member} is malformed", member=member
+                )
         correlation = document.get("correlation")
         if correlation is not None and (
             not isinstance(correlation, str)
@@ -559,6 +582,8 @@ class _Handler(BaseHTTPRequestHandler):
                 ProblemCode.REQUEST_MALFORMED, "resolution is malformed", member="resolution"
             )
         scope = document["scope"]
+        if "reason" in document and document["reason"] is None:
+            return _problem(ProblemCode.REQUEST_MALFORMED, "reason is malformed", member="reason")
         reason = document.get("reason")
         if not isinstance(scope, str) or _SCOPE.fullmatch(scope) is None:
             return _problem(ProblemCode.REQUEST_MALFORMED, "scope is malformed", member="scope")

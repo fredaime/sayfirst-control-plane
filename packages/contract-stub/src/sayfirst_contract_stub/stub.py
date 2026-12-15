@@ -75,6 +75,9 @@ def published_string_refusal(
     largest = node.get("maxLength")
     if isinstance(largest, int) and len(value) > largest:
         return f"{member} is longer than the published maximum"
+    smallest = node.get("minLength")
+    if isinstance(smallest, int) and len(value) < smallest:
+        return f"{member} is shorter than the published minimum"
     try:
         width = len(value.encode())
     except UnicodeEncodeError:
@@ -109,8 +112,10 @@ def published_delegation_refusal(declared: object, generation: int) -> str | Non
                 )
                 if complaint is not None:
                     return f"delegation chain {complaint}"
-    status = declared.get("status")
-    if isinstance(status, str):
+    if "status" in declared:
+        status = declared["status"]
+        if not isinstance(status, str):
+            return "delegation status is not a string"
         complaint = published_string_refusal(
             "delegation", ("properties", "status"), status, generation
         )
