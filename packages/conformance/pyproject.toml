@@ -37,7 +37,7 @@ Changelog = "https://github.com/fredaime/sayfirst-control-plane/blob/main/CHANGE
 sayfirst-conformance = "sayfirst_conformance.main:main"
 
 [build-system]
-requires = ["hatchling==1.32.0"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.uv.sources]
