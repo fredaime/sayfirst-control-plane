@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
-from .values import Unknown, read_enum
+from .values import Unknown, read_enum, read_generation
 
 if TYPE_CHECKING:
     from .client import ControlPlaneClient, Result
@@ -104,7 +104,7 @@ class Approval:
                 if isinstance(document["resolution_reason"], str)
                 else None
             ),
-            contract_generation=int(document["contract_generation"]),
+            contract_generation=read_generation(document["contract_generation"]),
             extra={key: value for key, value in document.items() if key not in defined},
             person=document["person"] if isinstance(document.get("person"), str) else None,
         )

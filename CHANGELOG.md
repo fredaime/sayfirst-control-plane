@@ -140,7 +140,23 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   « refused » that a daemon could only give in the oldest generation — a body
   past the bound, above all — reaches a client of this release as « could not
   ask » where a client of 0.3.3 reads « refused ».
-- The scenario set of generation 2 adds `correlation_refused`. The daemon
+- **A generation is an integer, and a client never agrees to one it was
+  not answered in.** Both clients of the contract read an answer whose
+  `contract_generation` is absent, a string, a float or a boolean as
+  `generation_unsupported`, a « could not ask », whatever the answer says —
+  an `allow` included — and the readers of a decision, an approval, a grant
+  signal, a policy status and a `whoami` no longer turn `"2"`, `2.0` or
+  `true` into a generation. The binding client, which a boundary holds, now
+  reads a `generation_unsupported` given in another generation than the one
+  asked in as the reads' transport does: its own `generation_unsupported`, a
+  « could not ask », naming the code the answer carried, rather than the far
+  end's refusal. So a program run under a boundary against a daemon of 0.3.3
+  is told `CouldNotAsk`, not `AskRefused`. The boundary's `CouldNotAsk`
+  carries the code as `problem_code`, and every outcome it raises repeats
+  the far end's words escaped and bounded, as both clients now do with a
+  far end's own `generation_unsupported`.
+- The scenario set of generation 2 adds `correlation_refused`,
+  `delegation_refused` and `reason_refused`. The daemon
   and the fake replay the set of each generation they serve, the client
   speaking that set's generation; `SocketClient` takes the generation to
   speak.

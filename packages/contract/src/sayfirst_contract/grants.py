@@ -9,6 +9,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from .decisions import DecisionAsk
+from .values import read_generation
 
 
 class GrantSignalKind(StrEnum):
@@ -134,7 +135,7 @@ class GrantSignal:
             policy_version=str(document["policy_version"]),
             at=str(document["at"]),
             reason=reason,
-            contract_generation=int(document["contract_generation"]),  # type: ignore[call-overload]
+            contract_generation=read_generation(document["contract_generation"]),
         )
 
 

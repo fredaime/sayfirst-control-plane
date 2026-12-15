@@ -4,14 +4,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cache
 from types import MappingProxyType
 from typing import Final, Literal, cast
 
 from .artifacts import load_json
-from .values import Unknown, read_enum
+from .values import EXCERPT_LIMIT, Unknown, printable_excerpt, printable_text, read_enum
 
 REFUSED: Final[str] = "refused"
 COULD_NOT_ASK: Final[str] = "could_not_ask"
@@ -216,7 +216,22 @@ def carried_problem(document: object) -> str:
     code = document.get("code")
     if not isinstance(code, str) or not code:
         return ""
+    if len(code) > EXCERPT_LIMIT:
+        return f"; it carried the problem {printable_excerpt(code)}"
     return f"; it carried the problem {printable_member(code)}"
+
+
+def far_end_generation_refusal(problem: Problem) -> Problem:
+    """The far end's own `generation_unsupported`, its message escaped and bounded.
+
+    It is the far end's answer about the generation only when it comes in the
+    generation the request spoke; each client checks that before this. Its
+    message is the far end's prose, and is what a person is shown about why
+    nothing was asked, so it reaches them escaped and bounded.
+    """
+    if problem.code is not ProblemCode.GENERATION_UNSUPPORTED:
+        return problem
+    return replace(problem, message=printable_text(problem.message))
 
 
 def printable_member(name: str) -> str:

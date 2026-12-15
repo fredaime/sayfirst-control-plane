@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import Final, Literal
 
 from .problems import classes_by_code, problem_class
-from .values import Unknown, read_enum
+from .values import Unknown, read_enum, read_generation
 
 WELL_KNOWN_KINDS: Final[tuple[str, ...]] = ("user", "service", "workload", "process")
 """The documented kinds. The registry is open; this is not an enumeration."""
@@ -353,7 +353,7 @@ class WhoAmI:
         if not isinstance(peer, Mapping):
             raise ValueError("peer must be an object")
         return cls(
-            contract_generation=int(document["contract_generation"]),  # type: ignore[arg-type]
+            contract_generation=read_generation(document["contract_generation"]),
             connection_id=str(document["connection_id"]),
             socket_path=str(document["socket_path"]),
             mode=read_enum(Mode, document["mode"]),

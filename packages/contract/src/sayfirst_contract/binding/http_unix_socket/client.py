@@ -25,6 +25,7 @@ from ...problems import (
     Problem,
     ProblemCode,
     carried_problem,
+    far_end_generation_refusal,
     is_admission_refusal,
     problem_class_of,
     problem_retryable,
@@ -37,6 +38,7 @@ from ...transport.peer import (
     PeerIdentityUnsupported,
     select_peer_identity,
 )
+from ...values import printable_excerpt
 from ...whoami import WhoAmI
 from .routes import DOCUMENT_MEDIA_TYPE, STREAM_MEDIA_TYPE
 
@@ -382,32 +384,31 @@ class SocketClient:
         if not generation_is_readable:
             return _client_problem(
                 ProblemCode.GENERATION_UNSUPPORTED,
-                f"response echoed contract generation {generation!r}, expected {self.generation}",
+                f"response echoed contract generation {printable_excerpt(generation)}, "
+                f"expected {self.generation}"
+                f"{carried_problem(payload) if status != 200 else ''}",
                 generation=None,
             )
         if status != 200:
             problem = read_problem(payload)
-            # A far end that publishes `generation_unsupported` has ANSWERED
-            # the question of the generation, so its answer stands instead of
-            # this client's own complaint about the generation it echoed
-            # (article 13). Precedence, not a class: which result it is comes
-            # from the column below like every other published code.
             # An admission refusal is given before the far end read which
             # generation this request speaks, so it is stamped with the oldest
             # one it serves; it stands, with its own reason, under any
-            # generation this distribution knows. Any other refusal still has
-            # to echo the generation asked in.
-            if (
-                problem.code is not ProblemCode.GENERATION_UNSUPPORTED
-                and not is_admission_refusal(problem, generation)
-                and generation != self.generation
-            ):
+            # generation this distribution knows. Any other refusal has to
+            # echo the generation asked in — `generation_unsupported` too: a
+            # daemon of an earlier release answers it in its own generation,
+            # which is not an answer to this request but the sign that the
+            # question was never put in a generation both sides speak. That is
+            # this client's own `generation_unsupported`, a could-not-ask, as
+            # the transport the reads use says it (article 13).
+            if not is_admission_refusal(problem, generation) and generation != self.generation:
                 return _client_problem(
                     ProblemCode.GENERATION_UNSUPPORTED,
                     f"response echoed contract generation {generation!r}, expected "
                     f"{self.generation}{carried_problem(payload)}",
                     generation=generation,
                 )
+            problem = far_end_generation_refusal(problem)
             # The class is the registry's, read once for both clients of this
             # contract (article 1). A code this generation does not define is a
             # could-not-ask, never a denial (articles 2 and 3).

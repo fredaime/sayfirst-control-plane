@@ -22,3 +22,45 @@ def read_enum[E: Enum](cls: type[E], raw: object) -> E | Unknown:
         return cls(raw)
     except ValueError:
         return Unknown(raw)
+
+
+def read_generation(raw: object) -> int:
+    """The generation a document states, which is an integer and nothing else.
+
+    `"2"`, `2.0` and `True` are not generations: coercing them would let an
+    answer that names no generation pass for one that names this one, and a
+    generation is the one thing both sides must have agreed on before anything
+    else in the answer means what it says (article 13).
+    """
+    if not isinstance(raw, int) or isinstance(raw, bool):
+        raise ValueError(f"contract_generation is not an integer: {printable_excerpt(raw)}")
+    return raw
+
+
+#: How much of a value from the far end a message repeats.
+EXCERPT_LIMIT = 64
+
+
+def printable_excerpt(value: object, limit: int = EXCERPT_LIMIT) -> str:
+    """A value from the far end as a message may repeat it: escaped, and bounded.
+
+    Escaped to ASCII, so no control character or directional mark the far end
+    chose reaches a reader's terminal; cut at `limit` characters, so no answer
+    can make a message as long as itself.
+    """
+    shown = ascii(value)
+    if len(shown) <= limit:
+        return shown
+    return f"{shown[:limit]}... ({len(shown)} characters)"
+
+
+def printable_text(text: str, limit: int = 256) -> str:
+    """Prose from the far end as a message may repeat it.
+
+    Repeated as it is when it is visible ASCII and spaces within `limit`, which
+    is every message a daemon of this distribution writes; escaped and cut
+    otherwise, as `printable_excerpt` does.
+    """
+    if len(text) <= limit and all(" " <= character <= "~" for character in text):
+        return text
+    return printable_excerpt(text, limit)

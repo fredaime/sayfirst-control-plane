@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
 from .problems import Problem, ProblemCode
-from .values import Unknown, read_enum
+from .values import Unknown, read_enum, read_generation
 
 if TYPE_CHECKING:
     from .whoami import Delegation
@@ -119,7 +119,7 @@ class Decision:
             correlation=document["correlation"]
             if isinstance(document["correlation"], str)
             else None,
-            contract_generation=int(document["contract_generation"]),
+            contract_generation=read_generation(document["contract_generation"]),
             extra={key: value for key, value in document.items() if key not in defined},
         )
 

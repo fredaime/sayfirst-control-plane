@@ -70,9 +70,16 @@ class CouldNotAsk(BoundaryError):
     allowance either. The body does not run.
     """
 
-    def __init__(self, *, detail: str, retryable: bool | None) -> None:
+    def __init__(
+        self, *, detail: str, retryable: bool | None, problem_code: str | None = None
+    ) -> None:
         super().__init__(f"could not ask: {detail}")
         self.detail = detail
         # The contract's three values: `None` is « cannot say » — a request that
         # may have been received and acted on — and is never rounded to either.
         self.retryable = retryable
+        # The published code that says why, where the contract named one;
+        # `None` for a question this boundary could not even describe. A
+        # launcher reads it to say what to do (`generation_unsupported`: the
+        # daemon is of another release), never to decide anything.
+        self.problem_code = problem_code

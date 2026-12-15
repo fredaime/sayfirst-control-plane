@@ -38,12 +38,14 @@ from ..problems import (
     Problem,
     ProblemCode,
     carried_problem,
+    far_end_generation_refusal,
     is_admission_refusal,
     problem_class_of,
     problem_retryable,
     read_problem,
 )
 from ..status import Status
+from ..values import printable_excerpt
 from ..whoami import Delegation, WhoAmI
 from .peer import PeerCredential, PeerIdentity, PeerIdentityUnsupported, select_peer_identity
 
@@ -306,7 +308,17 @@ class VerifiedConnection:
             return None
         echoed = document.get("contract_generation")
         if not isinstance(echoed, int) or isinstance(echoed, bool):
-            return None
+            # An echo that is absent, a string, a float or a boolean names no
+            # generation, so none was agreed and nothing in the answer can be
+            # read as this generation's — an `allow` least of all. The binding
+            # client answers the same (`SocketClient._interpret`).
+            return _problem(
+                ProblemCode.GENERATION_UNSUPPORTED,
+                f"the answer echoed contract generation {printable_excerpt(echoed)}, "
+                f"expected {self.negotiated_generation}"
+                f"{carried_problem(document) if status != 200 else ''}",
+                generation=None,
+            )
         problem = negotiate_generation(SUPPORTED_GENERATIONS, echoed)
         if problem is not None:
             return problem
@@ -668,7 +680,7 @@ def _classified(document: Mapping[str, object]) -> Result[Any]:
     A document arrived, so a control plane answered, and the class column is
     the whole of the answer to which result this is.
     """
-    problem = read_problem(document)
+    problem = far_end_generation_refusal(read_problem(document))
     if problem_class_of(problem) == "refused":
         return Refused(problem)
     return CouldNotAsk(problem)
