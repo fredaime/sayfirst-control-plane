@@ -445,15 +445,18 @@ designation, which is an organisational object this version does not hold and
 does not pretend to. So the daemon takes who acted from the connection — its
 verified principal, never a member of the request — and checks nothing about
 them, and `read_approval` lets any admitted principal see that a wait exists,
-which decision it suspends, which capability it is for, and what the
-suspended decision records about it: the `principal` that asked (its kind, uid
-and name), the `arguments_digest` it asked about (`null` where the ask pinned
-none) and the `rule_id` that suspended it. Those are taken from the decision
-the daemon recorded when it suspended the ask, never from the act that
-resolves the wait, so a person reads which effect a wait is for; the same
-three members are on the document a resolution answers. An admitted principal can therefore also
-read who asked for any wait it names, as it can already from that decision's
-own read.
+which decision it suspends, which capability it is for, and — in an answer of
+contract generation 2 — what the suspended decision records about it: the
+`principal` that asked (its kind, uid and name), the `arguments_digest` it
+asked about (`null` where the ask pinned none) and the `rule_id` that
+suspended it. Those are taken from the decision the daemon recorded when it
+suspended the ask, never from the act that resolves the wait, so two waits on
+one capability read as two; the same three members are on the document a
+resolution answers in generation 2. An answer in generation 1 names none of
+them, as 0.3.3 published it. That tells waits apart; it does not tell a person
+which arguments a digest stands for, and no operation of this version lists the
+waits pending. An admitted principal can therefore also read who asked for any
+wait it names, as it can already from that decision's own read.
 
 Where that person is kept is worth stating plainly, because it is both more and
 less than an operator would assume. The person is on the approval record, for as

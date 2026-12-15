@@ -163,7 +163,7 @@
   <div class="wrap hero">
     <p class="eyebrow">Open-source runtime governance for AI agents</p>
     <h1>Ask before you act.</h1>
-    <p class="lead">sayfirst is a local control plane that a program asks before an effect. The daemon answers allow, deny or suspend from a policy file a person can read, over a Unix socket that learns who is asking from the kernel; a suspension waits for an approval — which a governed program can give itself in every deployment this version provides — and every decision is kept in the decision store, with a hash-chained record beside it that an offline check finds consistent with itself — not authentic, not complete: in this version the chain can lack a decision without a declared gap. No cloud account, no token, no port.</p>
+    <p class="lead">sayfirst is a local control plane that a program asks before an effect. The daemon answers allow, deny or suspend from a policy file a person can read, over a Unix socket that learns who is asking from the kernel; a suspension waits for an approval — which a governed program can give itself in every deployment this version provides — and every decision is kept in the decision store, with a hash-chained record beside it that an offline check finds consistent with itself — not authentic, not complete: in this version the removal of a chain's last entries is not detected. No cloud account, no token, no port.</p>
     <ul class="answers" aria-label="The answers a governed program can get">
       <li class="allow">allow</li>
       <li class="deny">deny</li>
@@ -230,7 +230,7 @@
         </div>
         <div class="card">
           <h3>A record anyone can read back</h3>
-          <p>Every decision is kept in the decision store, and a hash-chained record that a third party can read back and check offline, with the contract distribution alone and no daemon, is kept beside it. In this version the chain can lack a decision without a declared gap, and the check finds a bundle consistent with itself, not authentic or complete.</p>
+          <p>Every decision is kept in the decision store, and a hash-chained record that a third party can read back and check offline, with the contract distribution alone and no daemon, is kept beside it. A decision the daemon answered is on the chain or in a gap the chain declares, which does not always name it; a decision whose write the store could not confirm is refused to its caller, and the chain may not declare it if it was written after all. The check finds a bundle consistent with itself, not authentic or complete.</p>
         </div>
       </div>
     </div>
