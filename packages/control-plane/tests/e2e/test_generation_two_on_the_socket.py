@@ -44,6 +44,8 @@ VECTORS: dict[str, str] = {
     "u200e": "\u200e",
     "u202e": "\u202e",
     "u2066": "\u2066",
+    "u206a": "\u206a",
+    "u206f": "\u206f",
     "u2028": "\u2028",
     "u2029": "\u2029",
     "lone_surrogate": "\ud800",
@@ -72,6 +74,8 @@ def _ask(generation: int, capability: str = "example.effect", **members: object)
 
 def _delegation(member: str, value: str) -> dict[str, object]:
     link: dict[str, object] = {"kind": "user", "name": "alice", "uid": 1000, "via": "scheduler"}
+    if member == "status":
+        return {"status": value, "chain": [link]}
     link[member] = value
     return {"chain": [link]}
 
@@ -175,7 +179,7 @@ def test_generation_two_refuses_a_reason_and_applies_nothing(composed, vector: s
     assert _written(session) == before
 
 
-@pytest.mark.parametrize("member", ["kind", "via", "name"])
+@pytest.mark.parametrize("member", ["kind", "via", "name", "status"])
 @pytest.mark.parametrize("vector", _params())
 def test_generation_two_refuses_a_delegation_string(composed, vector: str, member: str) -> None:  # type: ignore[no-untyped-def]
     session = composed(rules=RULES)
@@ -452,7 +456,7 @@ def _documents(vector: str) -> list[tuple[dict[str, object], str]]:
                 {"capability": "example.effect", "delegation": _delegation(member, value)},
                 "decision-ask-request",
             )
-            for member in ("kind", "via", "name")
+            for member in ("kind", "via", "name", "status")
         ),
     ]
 

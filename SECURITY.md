@@ -111,7 +111,8 @@ Some strings in a record are chosen by whoever asked, not by the daemon: the
 the strings of a declared delegation, and every member of an evidence bundle
 somebody hands you. Contract generation 2 (release 0.4.0) refuses control
 characters, line and paragraph separators, directional formatting characters
-and lone surrogates in the first three before anything is written, and allows
+(U+206A to U+206F included) and lone surrogates in the first three before
+anything is written, and allows
 only visible ASCII in `correlation`. That protects clients that speak
 generation 2, and no more:
 

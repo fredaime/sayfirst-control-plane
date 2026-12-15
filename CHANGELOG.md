@@ -74,8 +74,9 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   and on the delegation schema they share: `correlation` is visible ASCII (`^[!-~]*$`); `reason` refuses every
   control character (C0 with tab, carriage return and line feed, DEL and C1),
   U+2028 and U+2029, U+061C, U+200E and U+200F, U+202A to U+202E, U+2066 to
-  U+2069 and lone surrogates — U+200C and U+200D stay accepted; a declared
-  delegation's `kind`, `via` and `name` refuse the same characters, and its
+  U+206F (the isolates and the deprecated format characters after them) and
+  lone surrogates — U+200C and U+200D stay accepted; a declared delegation's
+  `kind`, `via`, `name` and `status` refuse the same characters, and its
   `status` is at most 64 bytes. A refusal is `request_malformed`, names the
   member and does not repeat the value, and nothing is written. The patterns
   are published as `\u` escapes; no published artefact carries such a

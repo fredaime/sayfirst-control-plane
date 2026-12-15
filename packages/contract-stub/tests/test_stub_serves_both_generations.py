@@ -33,6 +33,8 @@ VECTORS = (
     "\u200e",
     "\u202e",
     "\u2066",
+    "\u206a",
+    "\u206f",
     "\u2028",
     "\u2029",
     "\ud800",
@@ -62,6 +64,8 @@ def _post(path: Path, target: str, document: dict[str, object]) -> tuple[int, di
 
 def _delegation(member: str, value: str) -> dict[str, object]:
     link: dict[str, object] = {"kind": "user", "name": "alice", "uid": 1000, "via": "scheduler"}
+    if member == "status":
+        return {"status": value, "chain": [link]}
     link[member] = value
     return {"chain": [link]}
 
@@ -77,6 +81,7 @@ def test_the_fake_refuses_in_generation_two_and_accepts_in_generation_one(
             {"delegation": _delegation("kind", value)},
             {"delegation": _delegation("via", value)},
             {"delegation": _delegation("name", value)},
+            {"delegation": _delegation("status", value)},
         ):
             ask = {"capability": "example.effect", "scope": "local", **body}
             status, document = _post(path, "/decisions", {"contract_generation": 2, **ask})
@@ -85,7 +90,8 @@ def test_the_fake_refuses_in_generation_two_and_accepts_in_generation_one(
             assert document["contract_generation"] == 2
             assert MARK not in json.dumps(document, ensure_ascii=False)
             status, document = _post(path, "/decisions", {"contract_generation": 1, **ask})
-            if character == "\ud800" and "delegation" in body:
+            in_a_chain = "delegation" in body and "status" not in body["delegation"]
+            if character == "\ud800" and in_a_chain:
                 assert status == 400, document  # generation 1's byte bound refuses it
                 continue
             assert status == 200, (body, document)

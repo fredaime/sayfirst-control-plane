@@ -38,12 +38,13 @@ from sayfirst_testing.schemas import document_is_valid
 CORRELATION_PATTERN = "^[!-~]*$"
 #: Every C0 control (TAB, CR and LF included), DEL, every C1 control, the
 #: Arabic letter mark, the two directional marks, the five embeddings and
-#: overrides and the two separators beside them, the four isolates, and the
+#: overrides and the two separators beside them, the four isolates and the six
+#: deprecated format characters after them (U+206A to U+206F), and the
 #: surrogate range — which a string holds only as a lone surrogate. Not U+200C
 #: nor U+200D: Persian, the Indic scripts and emoji need them.
 REFUSED_PATTERN = (
     "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f"
-    "\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]*$"
+    "\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$"
 )
 
 #: One character, or one short run, per kind of thing generation 2 refuses.
@@ -60,6 +61,8 @@ VECTORS: dict[str, str] = {
     "u200e": "\u200e",
     "u202e": "\u202e",
     "u2066": "\u2066",
+    "u206a": "\u206a",
+    "u206f": "\u206f",
     "u2028": "\u2028",
     "u2029": "\u2029",
     "lone_surrogate": "\ud800",
@@ -96,6 +99,8 @@ def _resolution(generation: int, **members: object) -> dict[str, object]:
 
 def _delegated(generation: int, member: str, value: str) -> dict[str, object]:
     link: dict[str, object] = {"kind": "user", "name": "alice", "uid": 1000, "via": "scheduler"}
+    if member == "status":
+        return _ask(generation, delegation={"status": value, "chain": [link]})
     link[member] = value
     return _ask(generation, delegation={"chain": [link]})
 
@@ -124,6 +129,7 @@ def test_the_request_patterns_are_the_ones_decided() -> None:
         assert link[member]["pattern"] == REFUSED_PATTERN, member
     status = delegation["status"]
     assert status["maxLength"] == status["x-max-bytes"] == 64
+    assert status["pattern"] == REFUSED_PATTERN
 
 
 def test_generation_one_keeps_its_requests_as_published() -> None:
@@ -132,6 +138,7 @@ def test_generation_one_keeps_its_requests_as_published() -> None:
     link = domain_schema("delegation", 1)["properties"]["chain"]["items"]["properties"]
     assert not any("pattern" in link[member] for member in ("kind", "via", "name"))
     assert "maxLength" not in domain_schema("delegation", 1)["properties"]["status"]
+    assert "pattern" not in domain_schema("delegation", 1)["properties"]["status"]
 
 
 def _strings_named(value: object, names: set[str]):  # type: ignore[no-untyped-def]
@@ -175,6 +182,7 @@ def test_generation_two_refuses_each_vector_in_every_member(vector: str) -> None
         (_delegated(2, "kind", value), "decision-ask-request"),
         (_delegated(2, "via", value), "decision-ask-request"),
         (_delegated(2, "name", value), "decision-ask-request"),
+        (_delegated(2, "status", value), "decision-ask-request"),
     ):
         assert not document_is_valid(document, schema, 2), (vector, document)
 
@@ -184,6 +192,7 @@ def test_generation_one_accepts_each_vector_as_it_did(vector: str) -> None:
     value = hostile(vector)
     assert document_is_valid(_ask(1, correlation=value), "decision-ask-request", 1)
     assert document_is_valid(_resolution(1, reason=value), "approval-resolve-request", 1)
+    assert document_is_valid(_delegated(1, "status", value), "decision-ask-request", 1)
     for member in ("kind", "via", "name"):
         # A lone surrogate has no UTF-8 form, so generation 1's byte bound
         # already refused it in a delegation, and still does.

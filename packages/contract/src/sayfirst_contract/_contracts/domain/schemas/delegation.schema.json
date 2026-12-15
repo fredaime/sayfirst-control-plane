@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Declared by the peer, not verified by the daemon. Every length bound is counted in UTF-8 bytes and published as x-max-bytes; maxLength is the weaker code-point bound a generic validator can check on its own. In generation 2 kind, via and name refuse the characters approval-resolve-request refuses in reason.",
+  "description": "Declared by the peer, not verified by the daemon. Every length bound is counted in UTF-8 bytes and published as x-max-bytes; maxLength is the weaker code-point bound a generic validator can check on its own. In generation 2 kind, via, name and status refuse the characters approval-resolve-request refuses in reason.",
   "properties": {
     "chain": {
       "items": {
@@ -10,13 +10,13 @@
           "kind": {
             "maxLength": 64,
             "minLength": 1,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]*$",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
             "type": "string",
             "x-max-bytes": 64
           },
           "name": {
             "maxLength": 256,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]*$",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
             "type": [
               "string",
               "null"
@@ -33,7 +33,7 @@
           "via": {
             "maxLength": 64,
             "minLength": 1,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]*$",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
             "type": "string",
             "x-documented-values": [
               "privilege_tool",
@@ -58,6 +58,7 @@
     "status": {
       "maxLength": 64,
       "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u206f\\ud800-\\udfff]*$",
       "type": "string",
       "x-documented-values": [
         "declared"
