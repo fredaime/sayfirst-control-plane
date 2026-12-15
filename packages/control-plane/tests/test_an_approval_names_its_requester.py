@@ -20,6 +20,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sayfirst_contract.approvals import APPROVAL_SUBJECT_MEMBERS, approval_subject_published
+from sayfirst_contract.artifacts import domain_schema
 from sayfirst_contract.decisions import DecisionAsk, Outcome
 from sayfirst_contract.generation import CONTRACT_GENERATION
 from sayfirst_control_plane.adapters.api.approval_routes import ApprovalRoutes
@@ -204,3 +206,69 @@ def test_a_record_cannot_name_a_requester_its_question_does_not() -> None:
             deadline=START + timedelta(seconds=60),
             requester=Requester("process", 1002, "deploy"),
         )
+
+
+def _published_members(generation: int) -> set[str]:
+    properties = domain_schema("approval-result", generation)["properties"]
+    assert isinstance(properties, dict)
+    return set(properties)
+
+
+def test_an_answer_in_generation_one_is_the_frozen_document_and_names_none_of_the_three(
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    """Article 13: generation 1 is answered as 0.3.3 published it, not one member more.
+
+    The three members are published by generation 2 only. The schema of
+    generation 1 keeps further members open, so validating an answer against it
+    is not enough: the answer must carry only members that schema publishes.
+    """
+    service, _, _ = _service(tmp_path)
+    suspended = _suspend(service, BUILD, FIRST_DIGEST)
+    assert suspended.approval_ref is not None
+    routes = ApprovalRoutes(service)
+
+    read = routes.read("local", suspended.approval_ref, 1)
+    resolved = routes.resolve(
+        suspended.approval_ref,
+        {
+            "contract_generation": 1,
+            "scope": "local",
+            "approval_ref": suspended.approval_ref,
+            "resolution": "approve",
+        },
+        person=PERSON,
+    )
+
+    assert not approval_subject_published(1)
+    for document in (read, resolved):
+        assert document["contract_generation"] == 1
+        validate_document(document, "approval-result", 1)
+        assert set(document) <= _published_members(1), set(document) - _published_members(1)
+        for member in APPROVAL_SUBJECT_MEMBERS:
+            assert member not in document, member
+
+
+def test_an_answer_in_generation_two_names_the_three_and_validates() -> None:
+    """Article 13: generation 2 publishes the three members, and its answers carry them."""
+    assert approval_subject_published(2)
+    assert set(APPROVAL_SUBJECT_MEMBERS) <= _published_members(2)
+    assert not set(APPROVAL_SUBJECT_MEMBERS) & _published_members(1)
+
+
+def test_the_same_wait_read_in_each_generation_differs_by_the_three_members_only(
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    service, _, _ = _service(tmp_path)
+    suspended = _suspend(service, DEPLOY, None)
+    assert suspended.approval_ref is not None
+    routes = ApprovalRoutes(service)
+
+    first = routes.read("local", suspended.approval_ref, 1)
+    second = routes.read("local", suspended.approval_ref, 2)
+
+    validate_document(second, "approval-result", 2)
+    assert set(second) - set(first) == set(APPROVAL_SUBJECT_MEMBERS)
+    assert second["arguments_digest"] is None
+    for member in set(first) - {"contract_generation"}:
+        assert first[member] == second[member], member

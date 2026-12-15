@@ -26,7 +26,13 @@ from socketserver import ThreadingMixIn, UnixStreamServer
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from sayfirst_contract.approvals import ApprovalResolution, Resolution
+from sayfirst_contract.approvals import (
+    APPROVAL_SUBJECT_MEMBERS,
+    Approval,
+    ApprovalResolution,
+    Resolution,
+    approval_subject_published,
+)
 from sayfirst_contract.binding.http_unix_socket.addresses import (
     refuse_a_long_address,
     scenario_address,
@@ -239,6 +245,22 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             self._send_problem(result.problem)
 
+    def _send_approval(self, result: Result[Approval]) -> None:
+        """An approval with the members the request's generation publishes, and no other.
+
+        The fake keeps one record per wait; a request of a generation whose
+        `approval-result` does not name what the wait is about is answered
+        without those members, as the daemon answers it (article 13).
+        """
+        generation = self.generation or self.stub.generation
+        if isinstance(result, Answered) and not approval_subject_published(generation):
+            document = result.value.to_document()
+            for member in APPROVAL_SUBJECT_MEMBERS:
+                document.pop(member, None)
+            self._send(200, document)
+            return
+        self._send_result(result)
+
     def _send_stream(self, result: Result[Decision], ask: DecisionAsk) -> None:
         """Answer the stream the request selected, whatever the decision turns out to be.
 
@@ -369,7 +391,7 @@ class _Handler(BaseHTTPRequestHandler):
             if "scope" not in document or not document["scope"]:
                 self._send_problem(_problem(ProblemCode.SCOPE_REQUIRED, "scope is required"))
                 return
-            self._send_result(
+            self._send_approval(
                 self.stub.read_approval(str(document["scope"]), unquote(match.group(1)))
             )
             return
@@ -490,7 +512,7 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(resolution, Problem):
                 self._send_problem(resolution)
                 return
-            self._send_result(self.stub.resolve_approval(resolution, generation=self.generation))
+            self._send_approval(self.stub.resolve_approval(resolution, generation=self.generation))
             return
         raise AssertionError("a recognized operation was not handled")
 

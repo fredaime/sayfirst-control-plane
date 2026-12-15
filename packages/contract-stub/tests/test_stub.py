@@ -5,8 +5,13 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sayfirst_contract.approvals import ApprovalResolution, ApprovalState, Resolution
-from sayfirst_contract.artifacts import load_json
+from sayfirst_contract.approvals import (
+    APPROVAL_SUBJECT_MEMBERS,
+    ApprovalResolution,
+    ApprovalState,
+    Resolution,
+)
+from sayfirst_contract.artifacts import domain_schema, load_json
 from sayfirst_contract.client import Answered, CouldNotAsk, Refused
 from sayfirst_contract.evidence import ChainCondition, entry_verifies, verify_chain
 from sayfirst_contract.generation import CONTRACT_GENERATION
@@ -448,3 +453,40 @@ def test_an_approval_answers_no_ask_about_other_arguments() -> None:
     assert isinstance(other, Answered)
     assert other.value.outcome.value == "suspend"
     assert other.value.approval_ref != decision.value.approval_ref
+
+
+def test_a_fake_of_generation_one_names_none_of_the_three_and_still_matches_the_digest() -> None:
+    """Article 13: the fake answers generation 1 as 0.3.3 published it.
+
+    The three members are generation 2's; a replay of the generation 1 set is
+    answered without them. Matching a re-ask on its arguments digest is the
+    fake's behaviour, not a member, and holds in both generations.
+    """
+    scenarios = load_scenarios(generation=1)
+    stub = Stub("review_approve", scenarios=scenarios)
+    assert stub.generation == 1
+    ask = replace(scenarios["review_approve"].ask, arguments_digest="sha256:" + "1" * 64)
+    decision = stub.ask_decision(ask)
+    assert isinstance(decision, Answered)
+    reference = decision.value.approval_ref
+    assert reference is not None
+    read = stub.read_approval("local", reference)
+    assert isinstance(read, Answered)
+    document = read.value.to_document()
+
+    validate_document(document, "approval-result", 1)
+    published = domain_schema("approval-result", 1)["properties"]
+    assert isinstance(published, dict)
+    assert set(document) <= set(published), set(document) - set(published)
+    for member in APPROVAL_SUBJECT_MEMBERS:
+        assert member not in document, member
+
+    resolved = stub.resolve_approval(ApprovalResolution("local", reference, Resolution.APPROVE))
+    assert isinstance(resolved, Answered)
+    assert not set(APPROVAL_SUBJECT_MEMBERS) & set(resolved.value.to_document())
+    other = stub.ask_decision(replace(ask, arguments_digest="sha256:" + "2" * 64))
+    assert isinstance(other, Answered)
+    assert other.value.outcome.value == "suspend"
+    same = stub.ask_decision(ask)
+    assert isinstance(same, Answered)
+    assert same.value.outcome.value == "allow"

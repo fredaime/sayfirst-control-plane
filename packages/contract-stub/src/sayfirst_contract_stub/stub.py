@@ -14,7 +14,13 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
-from sayfirst_contract.approvals import Approval, ApprovalResolution, ApprovalState, Resolution
+from sayfirst_contract.approvals import (
+    Approval,
+    ApprovalResolution,
+    ApprovalState,
+    Resolution,
+    approval_subject_published,
+)
 from sayfirst_contract.artifacts import domain_schema
 from sayfirst_contract.client import Answered, CouldNotAsk, Refused, Result
 from sayfirst_contract.decisions import Decision, DecisionAsk, Outcome, Reason
@@ -188,6 +194,7 @@ class Stub:
         #: recipe as a server writes them (article 13).
         self._entries: dict[str, list[dict[str, object]]] = {}
         self._approvals: dict[tuple[str, str], Approval] = {}
+        self._asked_digest: dict[tuple[str, str], str | None] = {}
         self._approval_records: list[Approval] = []
         #: The approvals whose one execution has been taken. Article 12: one
         #: resolution authorises one execution, so a spent approval answers no
@@ -366,6 +373,7 @@ class Stub:
             asked_by = decision.extra["principal"]
             assert isinstance(asked_by, dict)
             rule_id = decision.extra["rule_id"]
+            names_subject = approval_subject_published(self.generation)
             approval = Approval(
                 approval_ref=approval_ref,
                 decision_ref=decision_ref,
@@ -379,16 +387,30 @@ class Stub:
                 contract_generation=self.generation,
                 # The suspended decision's own `null`, where the ask pinned no
                 # digest: the published document says so rather than omit it.
-                extra={} if ask.arguments_digest is not None else {"arguments_digest": None},
-                # What the wait is about, as the suspended decision above records
-                # it — the daemon names the same three (article 12).
-                principal=Principal(
-                    kind=str(asked_by["kind"]), uid=int(asked_by["uid"]), name=str(asked_by["name"])
+                extra=(
+                    {"arguments_digest": None}
+                    if names_subject and ask.arguments_digest is None
+                    else {}
                 ),
-                arguments_digest=ask.arguments_digest,
-                rule_id=rule_id if isinstance(rule_id, str) else None,
+                # What the wait is about, as the suspended decision above records
+                # it — the daemon names the same three (article 12), in a
+                # generation that publishes them and in no other (article 13).
+                principal=(
+                    Principal(
+                        kind=str(asked_by["kind"]),
+                        uid=int(asked_by["uid"]),
+                        name=str(asked_by["name"]),
+                    )
+                    if names_subject
+                    else None
+                ),
+                arguments_digest=ask.arguments_digest if names_subject else None,
+                rule_id=rule_id if names_subject and isinstance(rule_id, str) else None,
             )
             self._approvals[(decision.scope, approval_ref)] = approval
+            # The digest a re-ask is matched by, kept whatever the generation
+            # publishes: matching is the fake's behaviour, not a member.
+            self._asked_digest[(decision.scope, approval_ref)] = ask.arguments_digest
             self._approval_records.append(approval)
         if settled is not None and settled.state is ApprovalState.APPROVED:
             # Spent here and not when the person acted: the allow this ask was
@@ -409,14 +431,17 @@ class Stub:
         The question is the scope, the capability and the arguments digest:
         the real daemon matches four facts, and the fourth — the principal's
         reference — a fake serving one scripted caller cannot vary and must not
-        pretend to hold (article 2). The digest it does hold, since the wait
-        names it, and an approval of one set of arguments answering an ask
-        about another would be one act authorising an effect nobody read.
+        pretend to hold (article 2). The digest it does hold, since the ask
+        named it, in every generation — whether the wait's document names it
+        too is the generation's business — and an approval of one set of
+        arguments answering an ask about another would be one act authorising
+        an effect nobody read.
         """
         scope = ask.scope or "local"
         # Over a copy, because `_expire` writes back the record it ended.
         for approval in tuple(self._approvals.values()):
-            if (approval.scope, approval.capability, approval.arguments_digest) != (
+            asked = self._asked_digest.get((approval.scope, approval.approval_ref))
+            if (approval.scope, approval.capability, asked) != (
                 scope,
                 ask.capability,
                 ask.arguments_digest,

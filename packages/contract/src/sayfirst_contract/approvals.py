@@ -6,13 +6,35 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Self
+from functools import cache
+from typing import TYPE_CHECKING, Final, Self
 
+from .artifacts import domain_schema
 from .status import Principal
 from .values import Unknown, read_enum, read_generation
 
 if TYPE_CHECKING:
     from .client import ControlPlaneClient, Result
+
+
+#: The members of `approval-result` that name what a wait is about, as the
+#: suspended decision records them.
+APPROVAL_SUBJECT_MEMBERS: Final[tuple[str, ...]] = ("principal", "arguments_digest", "rule_id")
+
+
+@cache
+def approval_subject_published(generation: int) -> bool:
+    """Whether the `approval-result` of `generation` publishes `APPROVAL_SUBJECT_MEMBERS`.
+
+    Read from that generation's own schema, so a server and a fake answer in
+    each generation exactly the members it publishes (article 13): generation
+    1 is frozen as 0.3.3 published it and names none of them; generation 2
+    names all three.
+    """
+    published = domain_schema("approval-result", generation).get("properties")
+    if not isinstance(published, Mapping):
+        return False
+    return all(member in published for member in APPROVAL_SUBJECT_MEMBERS)
 
 
 class ApprovalState(StrEnum):
@@ -74,9 +96,11 @@ class Approval:
     person: str | None = None
     #: What the wait is about, as the suspended decision records it: who asked
     #: (the decision record's own `principal` shape), the digest of the
-    #: arguments it asked about, and the rule that suspended it. Additive
-    #: within generation 1 (article 13) and last for the reason `person` is:
-    #: a server that does not send one leaves it `None`, and so does a member
+    #: arguments it asked about, and the rule that suspended it. Published by
+    #: generation 2 only (`approval_subject_published`): generation 1 is kept
+    #: as 0.3.3 published it, so an answer in it carries none of the three.
+    #: Last for the reason `person` is: a server that does not send one leaves
+    #: it `None`, and so does a member
     #: that is not the shape the contract publishes for it — a reader invents
     #: no requester it was not told about (article 2). `arguments_digest` is
     #: also `None` where the ask pinned no digest, and the `null` the server

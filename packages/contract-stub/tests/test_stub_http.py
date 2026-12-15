@@ -788,3 +788,46 @@ def test_a_write_to_a_read_only_target_is_the_method_refusal_and_not_a_missing_r
         status, document = _over_the_socket(session, "POST", target)
         assert status == 405, (target, document)
         assert document["code"] == "operation_unknown", (target, document)
+
+
+def test_an_approval_read_in_generation_one_names_none_of_the_three(tmp_path: Path) -> None:
+    """Article 13: a request of generation 1 is answered as 0.3.3 published the document.
+
+    The fake keeps one record per wait; the generation of the request decides
+    which members of `approval-result` its answer carries, as the daemon's does.
+    """
+    ask = load_scenarios()["review_approve"].ask
+    with serve(Stub("review_approve"), tmp_path / "stub.sock") as socket_path:
+        status, decision = request(socket_path, "POST", "/decisions", ask.to_document(1))
+        assert status == 200, decision
+        reference = decision["approval_ref"]
+        assert isinstance(reference, str)
+        answers = {
+            generation: request(
+                socket_path,
+                "GET",
+                f"/approvals/{reference}?contract_generation={generation}&scope=local",
+            )
+            for generation in (1, 2)
+        }
+        status, resolved = request(
+            socket_path,
+            "POST",
+            f"/approvals/{reference}/resolution",
+            {
+                "contract_generation": 1,
+                "scope": "local",
+                "approval_ref": reference,
+                "resolution": "approve",
+            },
+        )
+    assert status == 200, resolved
+    published = domain_schema("approval-result", 1)["properties"]
+    assert isinstance(published, dict)
+    for document in (answers[1][1], resolved):
+        assert document["contract_generation"] == 1
+        validate_document(document, "approval-result", 1)
+        assert set(document) <= set(published), set(document) - set(published)
+    second = answers[2][1]
+    validate_document(second, "approval-result", 2)
+    assert {"principal", "arguments_digest", "rule_id"} <= set(second)

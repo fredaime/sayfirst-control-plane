@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
+from sayfirst_contract.approvals import approval_subject_published
+
 
 class ApprovalState(StrEnum):
     """The states the published `approval-result` spells, spelled the same.
@@ -320,7 +322,9 @@ class Approval:
         the effect the document describes (article 12): the requester, the
         arguments digest and the rule, as the suspended decision recorded them
         and under the members it records them under, so two waits on one
-        capability read as the two effects they are.
+        capability read as the two effects they are. Only in a generation whose
+        `approval-result` publishes them: generation 1 is kept as 0.3.3
+        published it, and an answer in it names none of the three.
         """
         if contract_generation < 1:
             raise ValueError("contract generation must be positive")
@@ -341,15 +345,16 @@ class Approval:
             "resolved_at": None if resolved_at is None else _instant(resolved_at),
             "resolution_reason": self.resolution_reason,
         }
-        if self.requester is not None:
-            # Additive within generation 1 (article 13), each with the type the
+        names_subject = approval_subject_published(contract_generation)
+        if names_subject and self.requester is not None:
+            # Published by generation 2 (article 13), each with the type the
             # decision record publishes for it, and named together because they
             # are that decision's facts: a record built without them names none
             # of them. The digest is `null` where the ask pinned none, which is
             # what that decision says too.
             document["principal"] = self.requester.to_document()
             document["arguments_digest"] = self.arguments_digest
-        if self.rule_id is not None:
+        if names_subject and self.rule_id is not None:
             # Absent rather than null where this record holds none: a null rule
             # in the decision record means « no rule decided », and every
             # suspension names the rule that suspended it.
