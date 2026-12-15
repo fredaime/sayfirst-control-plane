@@ -341,6 +341,77 @@ def drive_decision_store_append(**_: object) -> Handover:
     return Handover(given=tuple(given), core=(answer, *events.entries), rewrote=True)
 
 
+class _DecisionEvidence:
+    """An evidence writer that writes into the decision and the position it is handed."""
+
+    def __init__(self, given: list[object], *, rewrite: str, refuse_prepare: bool = False) -> None:
+        self.given = given
+        self.rewrite = rewrite
+        self.refuse_prepare = refuse_prepare
+
+    def _write(self, member: str, *values: object) -> None:
+        if self.rewrite != member:
+            return
+        for value in values:
+            if value is None:
+                continue
+            self.given.append(value)
+            for name in ("scope", "capability", "outcome", "store_id"):
+                if hasattr(value, name):
+                    object.__setattr__(value, name, POISON)
+
+    def check(self, decision: object) -> None:
+        self._write("check", decision)
+
+    def prepare(self, decision: object, position: object) -> object:
+        self._write("prepare", decision, position)
+        if self.refuse_prepare:
+            raise ValueError("the entry could not be built")
+        return None
+
+    def declare_unrecorded(self, decision: object, position: object) -> None:
+        self._write("declare_unrecorded", decision, position)
+
+
+def _drive_decision_evidence(member: str) -> Handover:
+    given: list[object] = []
+    store = _PolicyStore([])
+    policy, events = _started(store, (_Projection([]),))
+    decisions = _DecisionStore([])
+    service = DecisionService(
+        policy,
+        store,  # type: ignore[arg-type]
+        decisions,  # type: ignore[arg-type]
+        GrantConnections(),
+        settings=GrantSettings(),
+        events=events,
+    )
+    evidence = _DecisionEvidence(
+        given, rewrite=member, refuse_prepare=member == "declare_unrecorded"
+    )
+    answer = service.ask(_question(), evidence=evidence)  # type: ignore[arg-type]
+    # Non-vacuity: the member was reached and handed something to write.
+    assert given, member
+    return Handover(
+        given=tuple(given), core=(answer, *decisions.appended, *events.entries), rewrote=True
+    )
+
+
+def drive_decision_evidence_check(**_: object) -> Handover:
+    """Before the append: the decision the core then commits and answers."""
+    return _drive_decision_evidence("check")
+
+
+def drive_decision_evidence_prepare(**_: object) -> Handover:
+    """After the append: the decision and the position the core then answers with."""
+    return _drive_decision_evidence("prepare")
+
+
+def drive_decision_evidence_declare_unrecorded(**_: object) -> Handover:
+    """A committed decision without an entry, whose refusal the core then answers."""
+    return _drive_decision_evidence("declare_unrecorded")
+
+
 def drive_decision_store_get(**_: object) -> Handover:
     """`get` takes two strings, so there is nothing a store can write to."""
     return Handover(unwritable="`get` takes a scope and a reference, both strings")
@@ -840,6 +911,9 @@ INLETS: tuple[Inlet, ...] = (
         drive_approval_resolution_recorder_record_refusal,
     ),
     Inlet("CompositionEvidenceSink", "record", drive_composition_evidence_sink_record),
+    Inlet("DecisionEvidence", "check", drive_decision_evidence_check),
+    Inlet("DecisionEvidence", "declare_unrecorded", drive_decision_evidence_declare_unrecorded),
+    Inlet("DecisionEvidence", "prepare", drive_decision_evidence_prepare),
     Inlet("DecisionStore", "append", drive_decision_store_append),
     Inlet("DecisionStore", "get", drive_decision_store_get),
     Inlet("Events", "record", drive_events_record),

@@ -28,6 +28,13 @@ contract refuses, which is the defect this module exists to close; too strict
 refuses a request a client generated from the published contract may send, so
 the daemon is not implementable from its own contract (article 13).
 
+`jsonschema` hands a `pattern` to Python's `re.search` as written, and Python's
+`$` matches before a final line feed where ECMA-262's — the one JSON Schema
+publishes — does not. Both readers made that mistake together, so the near miss
+`witness + "\n"` below was generated and agreed on for as long as it existed.
+The reference is `sayfirst_testing.schemas.published_validator_class`, which
+reads `pattern` as ECMA-262 does.
+
 `tests/unit/test_published_schema.py` keeps the hand-written corpus, and the
 named cases below it; this file does not replace either, because a named case
 says what a rule *is* and a generated one only says that two readers agree.
@@ -48,7 +55,11 @@ from typing import Any, Final
 import pytest
 from sayfirst_contract.artifacts import domain_schema
 from sayfirst_control_plane.domain import published_schema
-from sayfirst_testing.schemas import document_is_valid, jsonschema_accepts
+from sayfirst_testing.schemas import (
+    document_is_valid,
+    jsonschema_accepts,
+    published_validator_class,
+)
 
 #: Fixed, so a disagreement this run reports is reproducible from the report.
 SEED: Final[int] = 20260904
@@ -997,8 +1008,6 @@ def _planted_disagreements(
     keyword taken out of it, which is what a checker that did not implement the
     keyword would answer.
     """
-    import jsonschema
-
     rng = random.Random(seed)
     schemas = SchemaGenerator(rng)
     generator = Generator(rng)
@@ -1006,7 +1015,7 @@ def _planted_disagreements(
     driven, unsatisfiable = 0, 0
     for _ in range(schemas_driven):
         schema = schemas.schema()
-        validator = jsonschema.Draft202012Validator(schema)
+        validator = published_validator_class()(schema)
         try:
             seeds = [generator.valid(schema) for _ in range(_PLANTED_DOCUMENTS)]
         except PatternBeyondThisGenerator:

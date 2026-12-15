@@ -25,7 +25,12 @@ from sayfirst_contract.policy import PolicyStatus as PublishedPolicyStatus
 from sayfirst_contract.policy import ProjectionStatus as PublishedProjectionStatus
 from sayfirst_contract.problems import Problem, ProblemCode, problem_retryable
 
-from ...application.decisions import DecisionAnswer, DecisionProblem, DecisionService
+from ...application.decisions import (
+    DecisionAnswer,
+    DecisionEvidence,
+    DecisionProblem,
+    DecisionService,
+)
 from ...application.grants import GrantSignal, SignalKind
 from ...domain.foreign import ForeignValueRefused
 from ...domain.policy import DecisionQuestion
@@ -146,6 +151,7 @@ class DecisionRoutes:
         connection: socket.socket,
         *,
         accept: str | None = None,
+        evidence: DecisionEvidence | None = None,
     ) -> DecisionAnswer | DecisionProblem:
         """Answer the media type the binding's published selector names for this request.
 
@@ -169,6 +175,9 @@ class DecisionRoutes:
             grant_connection=signal_channel,
             signal_writer=writer.signal if signal_channel else None,
             deliver=deliver,
+            # Named only when composed: a route serving no evidence writer asks
+            # exactly as it always did.
+            **({} if evidence is None else {"evidence": evidence}),
         )
         if isinstance(answer, DecisionProblem):
             writer.document(

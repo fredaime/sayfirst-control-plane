@@ -320,7 +320,27 @@ and the complete published record. A decision is answered only after its
 envelope is written and synced, so a daemon that restarts reads back every
 decision it answered — outcome, reason, rule, arguments digest, correlation
 and who supplied it, the principal references the evaluation read and the
-recipe it was taken under — from this file and never from the chain. A torn
+recipe it was taken under — from this file and never from the chain. Its
+effect entry is built before the answer too: an entry the chain would refuse
+refuses the ask with `decision_store_unavailable` before anything is
+committed. The entry is handed to the evidence pipeline whatever becomes of
+the answer. A hand-over that fails is declared on the chain as an `unflushed`
+gap naming the decision by identity and position — the declaration recovery
+makes for the decisions an unclean stop lost — with the status saying the
+pipeline is not delivering until that gap is written; an entry the queue has
+no room for is counted, without its identity, in the `dropped` gap the queue
+writes for every record it could not hold. A stop admits no decision once it
+has begun — an ask then is answered `decision_store_unavailable`, nothing
+committed — and waits up to five seconds for the decisions already admitted
+to reach the pipeline. It writes `clean_stop` only when that wait completed
+and nothing was lost after the pipeline closed; otherwise the epoch stays
+open, and the next start names each of its committed decisions without an
+effect entry in an `unflushed` gap — and marks the epoch `unclean_stop` when
+it had produced entries — as after a crash. A scope's epoch is opened, and
+synced to the recovery journal, before the first decision of that scope is
+committed, so this holds for the first decision of a scope as for any other;
+an epoch that cannot be opened refuses the ask with
+`decision_store_unavailable`, nothing committed. A torn
 final line, the trace of a process that died mid-append, is quarantined at the
 next start and its byte count noted; a malformed complete line or two records
 of one identity make that scope unavailable for new decisions and for reads

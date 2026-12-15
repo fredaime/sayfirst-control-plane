@@ -8,6 +8,25 @@ that this file does not announce under its own release fails the packaging test.
 
 ## Unreleased
 
+- A request member's published `pattern` is read as JSON Schema reads it, as
+  an ECMA-262 expression whose `$` ends the input, and the checker refuses to
+  start on a published pattern it cannot read that way. A decision's effect
+  entry is built before its answer is written: an entry the chain would refuse
+  refuses the ask with `decision_store_unavailable` and commits nothing. An
+  entry handed to the pipeline is written whatever becomes of the answer. One
+  whose hand-over fails is declared on the chain as an `unflushed` gap naming
+  the decision, which the audit lists and the status reports as not
+  delivering until it is written; one the queue has no room for is counted,
+  without its identity, in the `dropped` gap the queue already writes. A stop
+  takes no decision once it has begun and waits, up to five seconds, for the
+  decisions in flight to reach the pipeline before it closes it; it marks the
+  epoch `clean_stop` only when nothing was lost, so the next start otherwise
+  names those decisions as it does after a crash. A scope's recovery epoch is
+  opened, durably, before its first decision is committed rather than at its
+  first evidence event, so the first decision of a scope is named after a
+  crash like any other; an epoch that cannot be opened refuses the ask with
+  `decision_store_unavailable`, nothing committed. The test kit's reference
+  validator reads `pattern` the same way.
 - The project has a landing page, `docs/site/index.html`, which
   `.github/workflows/pages.yml` publishes to GitHub Pages: one static file with
   no script, nothing loaded from another site and no cookie, light or dark from

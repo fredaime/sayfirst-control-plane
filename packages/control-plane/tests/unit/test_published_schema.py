@@ -52,6 +52,10 @@ CASES: tuple[dict[str, object], ...] = (
     {"contract_generation": 1, "capability": "a.b", "arguments_digest": 12345},
     {"contract_generation": 1, "capability": "a.b", "arguments_digest": {"x": 1}},
     {"contract_generation": 1, "capability": "a.b", "arguments_digest": "not-a-digest"},
+    # JSON Schema's `$` is ECMA-262's: it does not match before a final line feed
+    {"contract_generation": 1, "capability": "a.b", "arguments_digest": _DIGEST + "\n"},
+    {"contract_generation": 1, "capability": "a.b\n"},
+    {"contract_generation": 1, "capability": "a.b", "scope": "local\n"},
     {"contract_generation": 1, "capability": "a.b", "correlation": 7},
     {"contract_generation": 1, "capability": "a.b", "correlation": "c" * 129},
     {"contract_generation": 1, "capability": "a.b", "delegation": {"chain": []}},
@@ -278,3 +282,38 @@ def test_an_unknown_extension_keyword_stops_the_checker_rather_than_being_ignore
         refused_by({}, _named({"type": "object", "x-invented-bound": 4}))
     # the ones that only describe are still passed over
     assert refused_by({}, _named({"type": "object", "x-documented-values": ["a"]})) is None
+
+
+def test_a_line_feed_after_a_pattern_is_refused_as_ecma_262_refuses_it() -> None:
+    """Article 13: the published `$` ends the input; Python's `re.search` `$` did not.
+
+    The digest the chain's own writer refuses was accepted here, so the daemon
+    answered an ask whose effect entry it could not then write.
+    """
+    for document in (
+        {"contract_generation": 1, "capability": "a.b", "arguments_digest": _DIGEST + "\n"},
+        {"contract_generation": 1, "capability": "a.b\n"},
+        {"contract_generation": 1, "capability": "a.b", "scope": "local\n"},
+    ):
+        assert refused_by(document, ASK) == next(
+            f"{member} does not match the published pattern"
+            for member, value in document.items()
+            if isinstance(value, str) and value.endswith("\n")
+        ), document
+        assert not document_is_valid(document, ASK), document
+
+
+def test_a_pattern_not_anchored_at_both_ends_stops_the_checker() -> None:
+    """Article 2: the checker reads a pattern whole, so it holds only patterns that are whole.
+
+    `re.fullmatch` is ECMA-262's answer for `^…$` and not for a pattern a search
+    may find anywhere; one published without both anchors, or with an
+    alternation that leaves one branch unanchored, is a keyword this checker
+    does not hold.
+    """
+    for pattern in ("a$", "^a", "^a|b$", "^a\\$", "^[a$"):
+        with pytest.raises(UnheldSchemaKeyword, match="anchored"):
+            refused_by({}, _named({"type": "object", "properties": {"a": {"pattern": pattern}}}))
+    for pattern in ("^a$", "^(a|b)$", "^[|$]$", "^a\\\\$"):
+        schema = {"type": "object", "properties": {"a": {"pattern": pattern}}}
+        assert refused_by({}, _named(schema)) is None, pattern

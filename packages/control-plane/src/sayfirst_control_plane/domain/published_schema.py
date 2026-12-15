@@ -29,6 +29,18 @@ class of divergence as dropping `maxLength` itself, and an extension invented
 tomorrow would have been skipped the same way. An `x-` keyword this checker has
 never seen now stops it, exactly as any other unheld keyword does.
 
+A `pattern` is an ECMA-262 regular expression, and ECMA-262's `$` is not
+Python's. Without the multiline flag it matches at the end of the input and
+nowhere else; Python's `$` also matches before a final line feed. Read with
+`re.search`, `^sha256:[0-9a-f]{64}$` accepted a digest with a line feed after
+it, which the published schema refuses and the chain's own writer refuses too,
+so the daemon answered an ask whose effect entry could not be written. Every
+pattern the request schemas publish is anchored at both ends with no
+alternation outside a group, and for such a pattern `re.fullmatch` is the
+ECMA-262 reading: the whole string matches or it does not. That shape is
+audited here like any keyword, so a pattern published without it stops the
+checker rather than being read the Python way.
+
 JSON Schema equality is not Python's, and this is where a checker written in
 Python goes wrong quietly. `2.0` is the integer 2 (6.1.1), `1` and `1.0` are
 one value, `true` is not `1`, and an object is its members and not their order;
@@ -118,6 +130,12 @@ def _audit(schema: Mapping[str, object], where: str) -> None:
         if keyword in _ANNOTATIONS or keyword in _ASSERTIONS:
             continue
         raise UnheldSchemaKeyword(f"{where}: {keyword!r} is not held by this checker")
+    pattern = schema.get("pattern")
+    if pattern is not None and not _anchored_whole(pattern):
+        raise UnheldSchemaKeyword(
+            f"{where}: pattern {pattern!r} is not anchored at both ends, so this checker "
+            "cannot read it as ECMA-262 does"
+        )
     if "$ref" in schema:
         # In 2020-12 a `$ref` does not replace what stands beside it; both
         # apply. Resolving one and dropping its siblings would hold half a
@@ -138,6 +156,45 @@ def _audit(schema: Mapping[str, object], where: str) -> None:
     extra = schema.get("additionalProperties", True)
     if extra not in (True, False):
         raise UnheldSchemaKeyword(f"{where}: a schema for additionalProperties is not held")
+
+
+def _anchored_whole(pattern: object) -> bool:
+    """Whether `pattern` is `^…$` with no alternation outside a group.
+
+    For such a pattern a match anywhere is a match of the whole string, so
+    `re.fullmatch` answers what an ECMA-262 search answers. A `$` escaped as
+    `\\$`, or a `|` at the top level, would make it another pattern, and the
+    checker would be reading something the schema did not publish.
+    """
+    if not isinstance(pattern, str) or not pattern.startswith("^") or not pattern.endswith("$"):
+        return False
+    depth = 0
+    in_class = False
+    index = 0
+    while index < len(pattern):
+        character = pattern[index]
+        if character == "\\":
+            if index == len(pattern) - 2:
+                return False  # the final `$` is escaped, so nothing anchors the end
+            index += 2
+            continue
+        if in_class:
+            in_class = character != "]"
+        elif character == "[":
+            in_class = True
+        elif character == "(":
+            depth += 1
+        elif character == ")":
+            depth -= 1
+        elif character == "|" and depth == 0:
+            return False
+        index += 1
+    return not in_class and depth == 0
+
+
+def _matches_pattern(pattern: str, value: str) -> bool:
+    """The ECMA-262 reading of an audited pattern: the whole string, or no match."""
+    return re.fullmatch(pattern, value) is not None
 
 
 def _is_number(value: object) -> bool:
@@ -235,7 +292,7 @@ def _refuse_string(schema: Mapping[str, object], value: str, where: str) -> str 
     if isinstance(largest, int) and len(value) > largest:
         return f"{where} is longer than the published maximum"
     pattern = schema.get("pattern")
-    if isinstance(pattern, str) and re.search(pattern, value) is None:
+    if isinstance(pattern, str) and not _matches_pattern(pattern, value):
         return f"{where} does not match the published pattern"
     return _refuse_bytes(schema, value, where)
 

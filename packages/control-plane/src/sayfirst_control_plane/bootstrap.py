@@ -429,6 +429,12 @@ def _prove_the_chains(store: FileEvidenceStore, named: set[str], settings: Setti
             ) from error
 
 
+#: How long a stop waits for the decisions it admitted to be recorded. Each is
+#: a policy evaluation, two appends and an answer; one that takes longer leaves
+#: the epoch open rather than holding the stop (C3).
+STOP_GRACE_SECONDS: float = 5.0
+
+
 @dataclass(frozen=True)
 class ComposedServices:
     """Everything the socket surface needs beyond the connection it answers on."""
@@ -461,9 +467,15 @@ class ComposedServices:
         journal, and the next start declares it unclean — never a clean marker
         over evidence that may still have been in a queue.
         """
+        # Admit no further decision and wait for the ones admitted, bounded,
+        # before the pipeline closes: a decision answered after that would be
+        # on no entry and in no gap, under a marker that says the epoch closed
+        # cleanly (article 10, C3). A wait that runs out leaves the epoch open,
+        # and the next start names those decisions as it does after a crash.
+        settled = self.decisions.in_flight.close(timeout=STOP_GRACE_SECONDS)
         self.decisions.grants.shutdown()
         drained = self.emitter.close()
-        if self.recovery is not None and drained:
+        if self.recovery is not None and settled and drained:
             for scope in sorted(self.recovery.opened_scopes):
                 with suppress(Exception):
                     self.recovery.close_clean(scope)
@@ -745,8 +757,9 @@ def _recover_and_open(
     is served — an epoch the previous life left open is declared unclean and
     its lost decisions named — and the local scope, and any scope recovery
     wrote to, is opened for this life before the composition record, so no
-    event is ever accepted into an unopened epoch. Every other scope opens on
-    its first event.
+    event is ever accepted into an unopened epoch. Every other scope opens
+    before its first decision is committed, or at its first event, whichever
+    comes first, so no decision is committed into an unopened epoch either.
     A journal the daemon cannot read or append is a start refusal by name; a
     historical discrepancy is a status fact and refuses nothing.
     """
@@ -763,8 +776,9 @@ def _recover_and_open(
             # and the markers recovery appends fall inside a span this life's
             # own clean stop will close; an epoch the previous life left open
             # is then closed over the entries that life produced. A scope with
-            # nothing to recover is opened only when its first event arrives,
-            # by the emitter's hook, so a chain that saw nothing gains nothing.
+            # nothing to recover is opened only when its first decision or its
+            # first event arrives, by the emitter, so a chain that saw nothing
+            # gains nothing.
             if scope == COMPOSITION_SCOPE or journal.open_epochs(scope):
                 recovery.open_epoch(scope)
             recovery.reconcile_at_start(scope)
