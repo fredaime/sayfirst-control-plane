@@ -92,11 +92,9 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   generation 1 is withdrawn; records written by 0.3.3 or under generation 1
   keep them. Generation 2 protects clients that use it, not readers of what
   others wrote: a program that displays these strings escapes them itself.
-- **Not yet refused in generation 2: a single line feed at the very end** of
-  one of these strings. The patterns are anchored as ECMA-262 reads them, and
-  the daemon's and the kit's readers still read `$` as Python does, which
-  also matches before a final line feed. The fake reads them as ECMA-262 does
-  and refuses it.
+- **A single line feed at the very end** of one of these strings is refused
+  too: the patterns are anchored as ECMA-262 reads them, and the daemon, the
+  kit and the fake all read `$` that way.
 - **Every answer is in the generation its request declared**: decisions and
   their grant signals, the decision and approval reads, the resolution, the
   policy status, the evidence page and export (`contract_version`) and the

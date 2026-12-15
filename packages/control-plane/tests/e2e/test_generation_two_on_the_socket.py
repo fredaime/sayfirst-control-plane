@@ -48,14 +48,6 @@ VECTORS: dict[str, str] = {
     "u2029": "\u2029",
     "lone_surrogate": "\ud800",
 }
-_LF_FINAL = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the daemon's schema checker reads `pattern` with Python's re.search, whose `$` "
-        "also matches before a final line feed; the ECMA-262 reading arrives with the "
-        "fix of the pattern reader (branch fix/m7-evidence-before-answer)"
-    ),
-)
 RULES = [("allow", "example.effect"), ("suspend", "example.waits"), ("deny", "example.refused")]
 
 
@@ -66,7 +58,7 @@ def hostile(name: str) -> str:
 
 
 def _params() -> list[object]:
-    return [pytest.param(name, marks=_LF_FINAL) if name == "lf_final" else name for name in VECTORS]
+    return list(VECTORS)
 
 
 def _ask(generation: int, capability: str = "example.effect", **members: object) -> dict:

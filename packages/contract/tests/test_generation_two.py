@@ -76,20 +76,8 @@ def hostile(name: str) -> str:
     return MARK + VECTORS[name] + MARK
 
 
-#: The final line feed is refused by an ECMA-262 reading of `$` and accepted
-#: by Python's `re.search`, which this tree's readers still use.
-_LF_FINAL = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the readers of this tree hand `pattern` to Python's re.search, whose `$` also "
-        "matches before a final line feed; the ECMA-262 reading arrives with the fix "
-        "of the pattern reader (branch fix/m7-evidence-before-answer)"
-    ),
-)
-
-
 def _vector_params() -> list[object]:
-    return [pytest.param(name, marks=_LF_FINAL) if name == "lf_final" else name for name in VECTORS]
+    return list(VECTORS)
 
 
 def _ask(generation: int, **members: object) -> dict[str, object]:

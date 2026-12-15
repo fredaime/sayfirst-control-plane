@@ -122,8 +122,6 @@ generation 2, and no more:
   refuse them.
 - Records written before 0.4.0, or under generation 1, keep them, and every
   reader still accepts them.
-- A single line feed at the very end of such a string is not yet refused in
-  generation 2 by this tree's daemon (CHANGELOG, 0.4.0).
 
 A program that displays any of these strings to a person escapes them itself.
 

@@ -49,6 +49,10 @@ def ecma_pattern(pattern: str) -> str:
     return "".join(spelled)
 
 
+#: The dialect every published schema declares in `$schema`.
+PUBLISHED_DIALECT = "https://json-schema.org/draft/2020-12/schema"
+
+
 @cache
 def published_validator_class() -> Any:
     """The 2020-12 validator, with `pattern` read as ECMA-262 reads it.
@@ -57,6 +61,9 @@ def published_validator_class() -> Any:
     published schema's patterns are ECMA-262's. A reference that read them the
     way Python does would agree with a checker that made the same mistake, and
     a differential between the two would never see it.
+
+    The class holds for every schema a `$ref` reaches, not only the one the
+    validator was built for (`evolve` below says why it has to be told).
     """
     import jsonschema
     from jsonschema.exceptions import ValidationError
@@ -70,7 +77,27 @@ def published_validator_class() -> Any:
         ):
             yield ValidationError(f"{instance!r} does not match {published!r}")
 
-    return jsonschema.validators.extend(jsonschema.Draft202012Validator, {"pattern": pattern})
+    published = jsonschema.validators.extend(jsonschema.Draft202012Validator, {"pattern": pattern})
+    chosen_by_declaration = published.evolve
+
+    def evolve(self: Any, **changes: Any) -> Any:
+        # `jsonschema` picks the class of every schema it descends into from
+        # that schema's own `$schema`, and each published schema declares one,
+        # so a `$ref` would otherwise hand the schema it reaches to the base
+        # 2020-12 class and read its patterns as Python does. Every published
+        # schema declares 2020-12, which is this class; one that declared
+        # anything else is a schema this kit does not know how to read.
+        schema = changes.get("schema", self.schema)
+        if isinstance(schema, Mapping) and "$schema" in schema:
+            if schema["$schema"] != PUBLISHED_DIALECT:
+                raise ValueError(f"a published schema declares {schema['$schema']!r}")
+            changes["schema"] = {key: value for key, value in schema.items() if key != "$schema"}
+        evolved = chosen_by_declaration(self, **changes)
+        assert isinstance(evolved, published)
+        return evolved
+
+    published.evolve = evolve
+    return published
 
 
 @cache
