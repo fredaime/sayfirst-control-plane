@@ -155,9 +155,7 @@ def test_a_respelled_pattern_matches_the_same_code_points_in_node(respelled: str
 
 def test_generation_one_keeps_its_spelling() -> None:
     frozen = [
-        pattern
-        for name in DOMAIN_SCHEMAS
-        for _, pattern in _patterns(domain_schema(name, 1))
+        pattern for name in DOMAIN_SCHEMAS for _, pattern in _patterns(domain_schema(name, 1))
     ]
     assert "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" in frozen
     assert "^[a-z][a-z0-9_-]*$" in frozen

@@ -13,6 +13,7 @@ from typing import Literal
 from .artifacts import artifact, current_generation, domain_schema
 from .decisions import DecisionAsk
 from .grants import GrantUse
+from .problems import ProblemCode
 from .whoami import Delegation, DelegationOutOfBounds
 
 
@@ -130,6 +131,27 @@ def _grant_use(name: str, value: object) -> str | None:
     if not isinstance(value, str) or value not in tuple(GrantUse):
         raise ContractDefect(f"scenario {name!r} expects unknown grant use {value!r}")
     return value
+
+
+def _resolution(name: str, value: object) -> Mapping[str, object] | None:
+    """What a scenario says its act is answered, in the one shape a replay observes.
+
+    A replay observes a refused or unanswered act as its `result` and its
+    published `problem`, and nothing else; a scenario naming anything else
+    could never be matched or never be failed, which is a fixture that proves
+    nothing (article 9).
+    """
+    if value is None:
+        return None
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"result", "problem"}
+        or value["result"] not in {"refused", "could_not_ask"}
+        or not isinstance(value["problem"], str)
+        or value["problem"] not in {code.value for code in ProblemCode}
+    ):
+        raise ContractDefect(f"scenario {name!r} expects an invalid act resolution")
+    return dict(value)
 
 
 def _delegation(name: str, value: object) -> Delegation | None:
@@ -259,7 +281,7 @@ def _parse_scenario(name: str, raw: object, generation: int | None = None) -> Sc
             then_raw["expect"]["state"],
             then_raw["expect"].get("after_resolution"),
             then_raw.get("reason"),
-            then_raw["expect"].get("resolution"),
+            _resolution(name, then_raw["expect"].get("resolution")),
         )
     delegation = _delegation(name, ask_raw.get("delegation"))
     scenario = Scenario(
