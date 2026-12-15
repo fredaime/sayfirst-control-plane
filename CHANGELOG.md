@@ -105,6 +105,11 @@ Contract generation 2. Upgrade the daemon first: it serves generations 2 and
   the decision service holds the whole ask document to the schema, and the
   resolution route holds its body to the schema of the generation it
   declares, as the socket surface already did in front of both.
+- **Every pattern generation 2 publishes compiles as ECMA-262 under the `u`
+  and `v` flags.** The two that left a `-` unescaped in a character class
+  (`^[A-Za-z0-9][A-Za-z0-9._\-]{0,127}$` and `^[a-z][a-z0-9_\-]*$`) spell it
+  `\-`; what they accept is unchanged, code point by code point. Generation
+  1 keeps its spelling.
 - **A request of generation 1 is accepted as it was, these characters
   included, and recorded as generation 1.** So the daemon does not refuse
   them from a client that declares generation 1, and it will not until
