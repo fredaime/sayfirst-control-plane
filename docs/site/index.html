@@ -163,7 +163,7 @@
   <div class="wrap hero">
     <p class="eyebrow">Open-source runtime governance for AI agents</p>
     <h1>Ask before you act.</h1>
-    <p class="lead">sayfirst is a local control plane that a program asks before an effect. The daemon answers allow, deny or suspend from a policy file a person can read, over a Unix socket that learns who is asking from the kernel; a suspension waits for a person, and every decision lands in a hash-chained record anyone can verify offline. No cloud account, no token, no port.</p>
+    <p class="lead">sayfirst is a local control plane that a program asks before an effect. The daemon answers allow, deny or suspend from a policy file a person can read, over a Unix socket that learns who is asking from the kernel; a suspension waits for an approval — which a governed program can give itself in every deployment this version provides — and every decision is kept in the decision store, with a hash-chained record beside it that an offline check finds consistent with itself — not authentic, not complete: in this version the chain can lack a decision without a declared gap. No cloud account, no token, no port.</p>
     <ul class="answers" aria-label="The answers a governed program can get">
       <li class="allow">allow</li>
       <li class="deny">deny</li>
@@ -202,7 +202,7 @@
           <tbody>
             <tr><td class="answer" style="color: var(--allow)">allow</td><td>The effect goes ahead, and the decision is recorded.</td><td class="code">0</td></tr>
             <tr><td class="answer" style="color: var(--deny)">deny</td><td>The effect never starts. The refusal is an exception raised inside the program, at the call — the program's to catch.</td><td class="code">1</td></tr>
-            <tr><td class="answer" style="color: var(--suspend)">suspend</td><td>Nothing runs: the call raises, and the request waits for a person until the deadline the policy sets. An approval authorises one execution; a rejection is a denial until that deadline.</td><td class="code">5</td></tr>
+            <tr><td class="answer" style="color: var(--suspend)">suspend</td><td>Nothing runs: the call raises, and the request waits for an approval until the deadline the policy sets; nothing in this version stops the governed program from giving it. An approval authorises one execution; a rejection is a denial until that deadline.</td><td class="code">5</td></tr>
             <tr><td class="answer" style="color: var(--unasked)">could not ask</td><td>No control plane answered. An effect that has not started does not start.</td><td class="code">4</td></tr>
           </tbody>
         </table>
@@ -225,12 +225,12 @@
           <p>It asks, and does only what was allowed. The answer is held as a grant for exactly that question, and stops being honoured when its connection ends, its lifetime runs out, the policy it was issued under changes, or the control plane goes silent for a lifetime.</p>
         </div>
         <div class="card">
-          <h3>A person in the loop by construction</h3>
-          <p>An approval is one person's act, taken once, with the deadline the policy file sets. The allow it produces is the one execution that act authorised.</p>
+          <h3>An approval, one act at a time</h3>
+          <p>An approval is one person's act, taken once, with the deadline the policy file sets. The allow it produces is the one execution that act authorised. No deployment this version provides prevents a governed program from approving its own suspension, in either mode: a person is in the loop for a program that behaves as asked, not against one that is hostile or has been manipulated.</p>
         </div>
         <div class="card">
           <h3>A record anyone can read back</h3>
-          <p>Every decision lands in a hash-chained record that a third party can read back and check offline, with the contract distribution alone and no daemon.</p>
+          <p>Every decision is kept in the decision store, and a hash-chained record that a third party can read back and check offline, with the contract distribution alone and no daemon, is kept beside it. In this version the chain can lack a decision without a declared gap, and the check finds a bundle consistent with itself, not authentic or complete.</p>
         </div>
       </div>
     </div>

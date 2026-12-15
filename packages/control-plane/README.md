@@ -5,8 +5,11 @@
 agents: a local control plane that a program asks before an effect.** The
 daemon answers allow, deny or suspend from a policy file a person can read,
 over a Unix socket that learns who is asking from the kernel; a suspension
-waits for a person, and every decision lands in a hash-chained record anyone
-can verify offline. No cloud account, no token, no port. Its command line is
+waits for an approval — which a governed program can give itself in every
+deployment this version provides — and every decision is kept in the decision
+store, with a hash-chained record beside it that an offline check finds
+consistent with itself — not authentic, not complete: in this version the chain
+can lack a decision without a declared gap. No cloud account, no token, no port. Its command line is
 [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)
@@ -456,7 +459,8 @@ privacy provider is `none`: configured captured content is recorded as given.
 The memory store is held in the daemon's memory for the life of the process;
 nothing survives a restart. The file store is kept until an operator removes
 the file; there is no purge command in this version. Removing only part of a
-chain creates an undeclared gap that verification refuses.
+chain from its middle creates a gap that verification reports; removing its last
+entries is not detected in this version.
 
 ## Integrity grade
 

@@ -5,8 +5,11 @@
 agents: a local control plane that a program asks before an effect.** The
 daemon answers allow, deny or suspend from a policy file a person can read,
 over a Unix socket that learns who is asking from the kernel; a suspension
-waits for a person, and every decision lands in a hash-chained record anyone
-can verify offline. No cloud account, no token, no port. Its command line is
+waits for an approval — which a governed program can give itself in every
+deployment this version provides — and every decision is kept in the decision
+store, with a hash-chained record beside it that an offline check finds
+consistent with itself — not authentic, not complete: in this version the chain
+can lack a decision without a declared gap. No cloud account, no token, no port. Its command line is
 [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)
@@ -36,10 +39,14 @@ anything that matters: *may I do this, with these arguments, as this account?*
   — from a policy file a person can read.
 - It listens on a Unix socket and nowhere else, and it learns who is asking
   from the kernel's own peer credentials. No token, no port, nothing to leak.
-- A suspension is a wait for a person. One command ends it, once; the same
+- A suspension is a wait for an approval, which a governed program can give
+  itself in this version. One command ends it, once; the same
   question asked again is allowed — or denied with the reason the person gave.
-- Every decision lands in a hash-chained record that a third party can read
-  back and check offline, with the contract distribution alone, no daemon.
+- Every decision is kept in the decision store, and a hash-chained record that a
+  third party can read back and check offline, with the contract distribution
+  alone, no daemon, is kept beside it. In this version the chain can lack a
+  decision without a declared gap, and the check finds a bundle consistent with
+  itself, not authentic or complete.
 - "Could not ask" is an answer of its own, never written as denied and never
   as allowed.
 
@@ -64,7 +71,11 @@ one person's act, taken once; the deadline is the policy's own
 `review_deadline_seconds`, not the tool's; the allow it produces is the one
 execution that act authorised, and a rejection stands until the wait's own
 deadline — every ask of that question until then is a deny that says why, and a
-restart forgets it.
+restart forgets it. In per-user mode the governed program runs under the
+daemon's own user id, so it can edit its policy and approve its own suspensions;
+that mode does not put a person in the loop against a program that is hostile or
+has been manipulated, and no deployment this version provides prevents a
+governed program from approving its own suspension ([`SECURITY.md`](SECURITY.md)).
 
 **The evidence is honest about itself.** The two paragraphs below are the
 product's spine, not a footnote — read them before anything else on this page.
@@ -160,7 +171,7 @@ left running and its record kept, and `down` says so and exits 1;
 The client's
 [`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md)
 walks the whole of it: an allow, a denial by changing one word of the policy, a
-suspension and the person who ends it, the proof, and the chain read back. Every
+suspension and the person who ends it, the check, and the chain read back. Every
 command on it was run, in that order, before it was written down. Those three
 commands are those of 0.3.3, and every distribution they install is on the
 index (the section above). A deployment of your own goes on using
@@ -182,8 +193,9 @@ client is a repository of its own (see Architecture).
   a directory of them with the contract distribution alone.
 - **Instrumentation for programs whose effects are library calls** —
   `instrument run` puts the boundary in front of a program, and
-  `instrument verify` proves, from the interpreter's own audit hook and the
-  chain alone, that every named effect was decided first. `packs list` prints
+  `instrument verify` checks, from the interpreter's own audit hook and the
+  chain alone, that every named effect was decided first — for a cooperative
+  program only, since a hostile one can forge the verdict. `packs list` prints
   the three that name them: `database`, `http-client`, `subprocess`.
 - **The boundary by hand for programs that are not** — `sayfirst-boundary` is
   an in-process object you wrap an effect in. It publishes no exit codes;
@@ -203,7 +215,14 @@ client is a repository of its own (see Architecture).
   operating-system sandboxing for code you do not trust (article 2).
 - **No proof, no tamper detection.** The hash chain catches accidental
   corruption and incomplete tampering; a program that can replace the store can
-  rewrite the chain whole and nothing would notice. See the grade above.
+  rewrite the chain whole and nothing would notice, and the removal of the last
+  entries of a chain is not detected. See the grade above.
+- **`confirmed` means consistent with itself.** An offline check of a bundle
+  uses no key and no signature: it does not say the bundle is authentic or
+  complete, and a fabricated bundle can be `confirmed` with `coverage: complete`.
+- **Per-user mode is not a person in the loop against a hostile program.** The
+  program shares the daemon's user id, so it can edit its policy and approve its
+  own suspensions; no deployment this version provides prevents the latter.
 - **Honest verdicts rather than flattering ones.** A bundle taken while the
   daemon's epoch is open reports `coverage: unknown` and exits `7` — « could
   not check », not « broken ». A decision a person granted re-derives as
