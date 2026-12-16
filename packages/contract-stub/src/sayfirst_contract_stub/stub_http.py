@@ -15,9 +15,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import threading
+import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -75,6 +77,14 @@ _RESOLUTION_MEMBERS = {
     "resolution",
     "reason",
 }
+#: The longest body the daemon reads. A request that declares more is refused
+#: before a byte of its body is read, here as there (article 13).
+_MAX_BODY_BYTES = 65536
+#: What the daemon reads and discards, at most, of a request it answered before
+#: reading its body, and for how long at most: the bounds of its staged close.
+_LINGER_BYTES = 1_000_000
+_LINGER_SECONDS = 1.0
+_DRAIN_BLOCK = 65536
 _CAPABILITY = re.compile(r"^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$")
 _SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -202,6 +212,101 @@ class _Handler(BaseHTTPRequestHandler):
     #: The generation the request being answered declared, once it is one this
     #: fake serves; `None` before, and for the two reads that declare none.
     generation: int | None = None
+    #: Whether an answer was written to the request being answered.
+    answered = False
+    #: Whether that request was read to its end, body included.
+    request_read_whole = False
+
+    def handle_one_request(self) -> None:
+        self.answered = False
+        self.request_read_whole = False
+        super().handle_one_request()
+
+    def finish(self) -> None:
+        super().finish()
+        if self.close_connection and self.answered and not self.request_read_whole:
+            self._drain_before_closing()
+
+    def _drain_before_closing(self) -> None:
+        """End a connection whose request was answered unread, in stages, as the daemon does.
+
+        This fake closes after every answer. Closed at once, a connection whose
+        peer is still writing the body fails that write with a broken pipe, and
+        a plain HTTP/1.1 client reports that nobody answered, when the fake did
+        (article 2). So the write side is shut first, which hands the peer the
+        answer and its end, and what it still sends is read and discarded until
+        it closes, within the daemon's bounds in bytes and in time.
+        """
+        deadline = time.monotonic() + _LINGER_SECONDS
+        left = _LINGER_BYTES
+        discard = bytearray(_DRAIN_BLOCK)
+        with suppress(OSError):  # a timeout or a failed connection ends it alike
+            self.connection.shutdown(socket.SHUT_WR)
+            while left > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                self.connection.settimeout(remaining)
+                received = self.connection.recv_into(discard, min(left, len(discard)))
+                if not received:
+                    return
+                left -= received
+
+    def _consume_body(self) -> bytes | None:
+        """The bytes the request framed, or `None` once it has been refused.
+
+        Read before the route, whatever the route, as the daemon reads it: a
+        body framed otherwise than by `Content-Length`, or declared past the
+        bound the daemon reads, is refused with the code and the words the
+        daemon answers, before a byte of it is read.
+        """
+        encoding = self.headers.get("Transfer-Encoding")
+        if encoding is not None:
+            self._send_problem(
+                _problem(
+                    ProblemCode.REQUEST_MALFORMED,
+                    "this daemon reads a body framed by Content-Length; "
+                    # The header's value is the caller's, so it is repeated escaped.
+                    f"Transfer-Encoding: {printable_member(encoding.strip())} is not read",
+                )
+            )
+            return None
+        declared = self.headers.get("Content-Length")
+        if declared is None:
+            self.request_read_whole = True
+            return b""
+        try:
+            length = int(declared)
+        except ValueError:
+            length = -1
+        if length < 0 or length > _MAX_BODY_BYTES:
+            self._send_problem(
+                _problem(
+                    ProblemCode.REQUEST_MALFORMED,
+                    f"Content-Length {declared!r} is not a length"
+                    if length < 0
+                    else f"Content-Length {declared!r} is past the "
+                    f"{_MAX_BODY_BYTES} bytes this daemon reads",
+                )
+            )
+            return None
+        body = self.rfile.read(length)
+        self.request_read_whole = True
+        return body
+
+    def _note_body_generation(self, document: object) -> None:
+        """Answer in the generation a body read within the bound declared, as the daemon does.
+
+        Only where the query declared none this fake serves, and only for a
+        JSON integer: text in a body is no generation. So a refusal given
+        before the route — an operation this fake does not define — is in the
+        generation the request asked in (article 13).
+        """
+        if self.generation is not None or not isinstance(document, dict):
+            return
+        declared = _published_integer(document.get("contract_generation"))
+        if declared in SUPPORTED_GENERATIONS:
+            self.generation = declared
 
     def _note_query_generation(self) -> None:
         """Answer in the generation the request line declares, once it is known.
@@ -230,6 +335,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        self.answered = True
 
     def _send_problem(self, problem: Problem, status: int | None = None) -> None:
         # In the request's generation once it is read; before that, in the
@@ -287,6 +393,7 @@ class _Handler(BaseHTTPRequestHandler):
                 document = _in_generation(document, self.generation)
             payload = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
             self.wfile.write(b"event: " + name.encode() + b"\ndata: " + payload + b"\n\n")
+        self.answered = True
         self.close_connection = True
 
     def _send_grant_stream(self, decision: Decision, ask: DecisionAsk) -> None:
@@ -332,10 +439,10 @@ class _Handler(BaseHTTPRequestHandler):
             )
         self._send_frames(documents)
 
-    def _body(self) -> object:
+    @staticmethod
+    def _document(raw: bytes) -> object:
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            return json.loads(self.rfile.read(length) or b"{}")
+            return json.loads(raw or b"{}")
         except (ValueError, json.JSONDecodeError, RecursionError):
             # Nested past what the parser descends: unreadable, as the daemon reads it.
             return {}
@@ -343,6 +450,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self.generation = None
         self._note_query_generation()
+        if self._consume_body() is None:
+            return
         target = urlsplit(self.path)
         if target.path == "/status":
             self._send_result(self.stub.read_status())
@@ -465,6 +574,14 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self.generation = None
         self._note_query_generation()
+        # The body is read before the route, as the daemon reads it: a refusal
+        # of the route is then given to a peer that finished writing, and in
+        # the generation its body declared.
+        raw = self._consume_body()
+        if raw is None:
+            return
+        document = self._document(raw)
+        self._note_body_generation(document)
         target = urlsplit(self.path)
         resolution_match = re.fullmatch(r"/approvals/([^/]+)/resolution", target.path)
         if target.path != "/decisions" and resolution_match is None:
@@ -473,7 +590,6 @@ class _Handler(BaseHTTPRequestHandler):
                 _unknown_operation_status(target.path),
             )
             return
-        document = self._body()
         if problem := self._generation_problem(document):
             self._send_problem(problem)
             return
@@ -625,6 +741,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _answer_unknown_method(self) -> None:
         self.generation = None
         self._note_query_generation()
+        # Consumed, never read for a generation: the daemon reads none in the
+        # body of a method the binding does not define.
+        if self._consume_body() is None:
+            return
         self._send_problem(
             _problem(ProblemCode.OPERATION_UNKNOWN, "operation is not defined"),
             _unknown_operation_status(urlsplit(self.path).path),

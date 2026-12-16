@@ -118,3 +118,56 @@ def test_a_null_reason_is_answered_as_the_daemon_does(composed, tmp_path: Path) 
         held = _waiting(str(fake_path))
         fake = _send(str(fake_path), "POST", f"/approvals/{held}/resolution", _null_reason(held))
     assert fake == daemon, (daemon, fake)
+
+
+# -- a refusal given before the route, in the generation the request declared ---------
+
+#: Past the bound the daemon reads.
+_PAST_BOUND = '{"contract_generation": 2, "padding": "' + "a" * 70000 + '"}'
+
+#: (method, target, raw body, extra headers): an operation neither side defines,
+#: refused before any route reads the generation, so the generation of the
+#: refusal is the one the daemon reads off the query, then off the body.
+EARLY: dict[str, tuple[str, str, str, dict[str, str]]] = {
+    "body-2": ("POST", "/nowhere", '{"contract_generation": 2}', {}),
+    "body-1": ("POST", "/nowhere", '{"contract_generation": 1}', {}),
+    "body-2.0": ("POST", "/nowhere", '{"contract_generation": 2.0}', {}),
+    "body-text": ("POST", "/nowhere", '{"contract_generation": "2"}', {}),
+    "body-unserved": ("POST", "/nowhere", '{"contract_generation": 99}', {}),
+    "query-first": ("POST", "/nowhere?contract_generation=1", '{"contract_generation": 2}', {}),
+    "query-unserved": ("POST", "/nowhere?contract_generation=9", '{"contract_generation": 2}', {}),
+    "unknown-method": ("DELETE", "/nowhere", '{"contract_generation": 2}', {}),
+    "get-with-a-body": ("GET", "/nowhere", '{"contract_generation": 2}', {}),
+    "past-bound": ("POST", "/nowhere", _PAST_BOUND, {}),
+    "past-bound-ask": ("POST", "/decisions?contract_generation=2", _PAST_BOUND, {}),
+    "past-bound-unknown-method": ("DELETE", "/nowhere?contract_generation=2", _PAST_BOUND, {}),
+    "past-bound-get": ("GET", "/nowhere", _PAST_BOUND, {}),
+    "framing": ("POST", "/nowhere", '{"contract_generation": 2}', {"Transfer-Encoding": "gzip"}),
+}
+
+
+def _send_early(
+    path: str, method: str, target: str, body: str, headers: dict[str, str]
+) -> tuple[int, object, object]:
+    connection = _Unix(path)
+    try:
+        connection.request(
+            method, target, body=body, headers={"Content-Type": "application/json", **headers}
+        )
+        response = connection.getresponse()
+        document = json.loads(response.read())
+        return response.status, document.get("code"), document.get("contract_generation")
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("case", sorted(EARLY))
+def test_an_early_refusal_is_in_the_generation_the_daemon_answers_it_in(  # type: ignore[no-untyped-def]
+    composed, tmp_path: Path, case: str
+) -> None:
+    method, target, body, headers = EARLY[case]
+    session = composed(rules=RULES)
+    daemon = _send_early(str(session.daemon.settings.socket_path), method, target, body, headers)
+    with serve(Stub("allow"), tmp_path / "f.sock") as fake_path:
+        fake = _send_early(str(fake_path), method, target, body, headers)
+    assert fake == daemon, (case, daemon, fake)

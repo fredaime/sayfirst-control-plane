@@ -260,3 +260,110 @@ def test_a_peer_that_trickles_is_cut_off_after_a_bounded_time(make_session) -> N
             assert _cut(error), error
         else:
             pytest.fail("the daemon held a refused connection for 2.5 s")
+
+
+def _admitted(make_session):  # type: ignore[no-untyped-def]
+    return make_session(credential=PeerCredential(ME, MY_GID, 4242, _AT), directory=_directory())
+
+
+def _closed_promptly(session, ended: float) -> None:  # type: ignore[no-untyped-def]
+    """The daemon let the connection go at once, while its peer still holds it open."""
+    while "connection_closed" not in session.evidence.kinds():
+        assert time.monotonic() - ended < PROMPT, "the daemon held a connection it had read"
+        time.sleep(0.01)
+
+
+def test_a_post_whose_body_was_read_closes_without_draining(make_session) -> None:  # type: ignore[no-untyped-def]
+    """A request read to the end of its `Content-Length` has nothing left to drain."""
+    session = _admitted(make_session)
+    body = json.dumps({"contract_generation": 2, "capability": "example.effect"}).encode()
+    peer = _raw(session)
+    with peer:  # held open: a drain would wait for it
+        peer.sendall(
+            b"POST /decisions HTTP/1.1\r\nHost: sayfirst\r\nConnection: close\r\n"
+            b"Content-Type: application/json\r\nContent-Length: "
+            + str(len(body)).encode()
+            + b"\r\n\r\n"
+            + body
+        )
+        answer = _read_to_the_end_after(peer)
+        ended = time.monotonic()
+        assert answer.startswith(b"HTTP/1.1 "), answer[:80]
+        assert b"\r\nConnection: close\r\n" in answer, answer
+        _closed_promptly(session, ended)
+
+
+#: A framing the daemon does not read, ahead of a body many times the client's
+#: send buffer and within what the staged close drains.
+UNREAD_FRAMINGS = {
+    "gzip": ("gzip", b"a" * 200000),
+    "bad-chunk-size": ("chunked", b"zz\r\n" + b"a" * 200000),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNREAD_FRAMINGS))
+def test_a_framing_refused_unread_reaches_a_client_still_writing_its_body(  # type: ignore[no-untyped-def]
+    make_session, case: str
+) -> None:
+    """The stream cannot be skipped to its end, so the refusal ends it in stages."""
+    encoding, body = UNREAD_FRAMINGS[case]
+    session = _admitted(make_session)
+    for _ in range(3):
+        connection = _plain_client(session)
+        try:
+            connection.request(
+                "POST",
+                "/decisions",
+                body=body,
+                headers={"Content-Type": "application/json", "Transfer-Encoding": encoding},
+            )
+            response = connection.getresponse()
+            problem = json.loads(response.read())
+        finally:
+            connection.close()
+        assert (response.status, problem["code"], response.will_close) == (
+            400,
+            "request_malformed",
+            True,
+        ), problem
+        assert problem["message"].endswith(f"Transfer-Encoding: {encoding} is not read")
+
+
+#: A request whose chunked body is skipped to its end, from a caller that said
+#: it is done with the connection: by its header, or by its version.
+CALLER_CLOSES = {
+    "connection-close": b"POST /decisions HTTP/1.1\r\nHost: sayfirst\r\nConnection: close\r\n",
+    "http-1.0": b"POST /decisions HTTP/1.0\r\nHost: sayfirst\r\n",
+}
+
+
+@pytest.mark.parametrize("case", sorted(CALLER_CLOSES))
+def test_a_chunked_request_skipped_whole_keeps_the_callers_close(  # type: ignore[no-untyped-def]
+    make_session, case: str
+) -> None:
+    """Skipping the framing offers to keep the connection; it never overrides the caller."""
+    session = _admitted(make_session)
+    peer = _raw(session)
+    with peer:  # held open: a drain, or a kept connection, would wait for it
+        peer.sendall(
+            CALLER_CLOSES[case]
+            + b"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+            + b"5\r\nhello\r\n0\r\n\r\n"
+        )
+        answer = b""
+        while b"\r\n\r\n" not in answer:
+            answer += peer.recv(65536)
+        head, _, body = answer.partition(b"\r\n\r\n")
+        declared = int(head.lower().split(b"content-length: ", 1)[1].split(b"\r\n", 1)[0])
+        while len(body) < declared:
+            body += peer.recv(65536)
+        assert head.startswith(b"HTTP/1.1 400 "), head
+        assert json.loads(body)["code"] == "request_malformed", body
+        assert b"\r\nConnection: close" in head, head
+        peer.settimeout(PROMPT)
+        try:
+            ended_by_daemon = peer.recv(1) == b""
+        except TimeoutError:
+            ended_by_daemon = False
+        assert ended_by_daemon, "the daemon kept a connection its caller had closed"
+        _closed_promptly(session, time.monotonic())
