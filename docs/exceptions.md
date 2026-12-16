@@ -38,9 +38,13 @@ names none.
 
 **Restoration condition.** The exception ends when the policy authority is read
 per scope. That makes the policy status answer scope-dependent, which needs a
-request member contract generation one does not define, so it lands with the
-generation that opens — at the latest with the block that opens generation two —
-and this entry is removed in the same change.
+request member that a contract generation must define. Generation 2, opened by
+release 0.4.0, did not define one, so the condition is met by the first
+generation that defines a request member naming a scope for the policy status,
+and this entry is removed in the same change. This condition was moved on
+2026-12-16: it used to say that it would be met at the latest with the block
+that opens generation two, and generation 2 did not define a per-scope policy
+status request member.
 
 ## 3 — The policy archive carries no `scope`
 
