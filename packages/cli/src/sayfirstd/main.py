@@ -22,12 +22,12 @@ from __future__ import annotations
 
 import argparse
 import sys
-import tomllib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
+from sayfirst_contract import bounded_toml
 from sayfirst_contract.cli import main as contract_main
 from sayfirst_contract.plugins import (
     SUPPORTED_PLUGIN_INTERFACE_VERSIONS,
@@ -88,7 +88,7 @@ def _read_selections(path: Path | None) -> tuple[ConfiguredSelection, ...] | Non
     if path is None:
         return None
     with path.open("rb") as stream:
-        document = tomllib.load(stream)
+        document = bounded_toml.load(stream)
     if "plugins" not in document:
         return ()
     providers = parse_plugin_configuration(document)
@@ -231,11 +231,12 @@ def main(
         # TOML, not the shape it has to have — is the caller's misuse, said once
         # with the reason and the file it was; a traceback is not how this
         # command reports a file it was handed. (A TOML decode error is a
-        # ValueError.) Each file is read on its own so the sentence names the
-        # one that failed.
+        # ValueError, and so is a key past the bound on its parts; nesting too
+        # deep for the reader is a RecursionError.) Each file is read on its
+        # own so the sentence names the one that failed.
         try:
             selections = _read_selections(arguments.config)
-        except (OSError, ValueError) as unread:
+        except (OSError, ValueError, RecursionError) as unread:
             return _unread(arguments.config, unread, stderr)
         try:
             composed = _read_composition(arguments.composition)

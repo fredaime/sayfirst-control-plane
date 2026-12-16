@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import json
 import re
-import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Protocol
+
+from . import bounded_toml
 
 PLUGIN_ENTRY_POINT_GROUP = "sayfirst.plugins"
 PRIVACY_REDACTOR_INTERFACE = "PrivacyRedactor"
@@ -79,9 +80,9 @@ def parse_plugin_configuration(
 
 
 def read_plugin_configuration(path: Path) -> dict[str, ProviderSelection]:
-    """Read the common plugin configuration shape from a TOML file."""
+    """Read the common plugin configuration shape from a TOML file, under the key-part bound."""
     with path.open("rb") as stream:
-        return parse_plugin_configuration(tomllib.load(stream))
+        return parse_plugin_configuration(bounded_toml.load(stream))
 
 
 @dataclass(frozen=True)
