@@ -121,4 +121,5 @@ def test_a_key_of_100001_parts_costs_little(tmp_path) -> None:  # type: ignore[n
     measured = json.loads(finished.stdout)
     assert measured["reason"] == "malformed"
     assert measured["peak"] < 5_000_000, measured
-    assert measured["elapsed"] < 2.0, measured
+    # About 4 ms on an idle host; the margin is for a loaded runner.
+    assert measured["elapsed"] < 10.0, measured

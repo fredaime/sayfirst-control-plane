@@ -1,19 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The document budget refuses no realistic file and holds the worst one to tens of MB.
+"""The document budget refuses no valid policy and holds the reader to the bound it states.
 
-`bounded_toml` charges every key, table and container a document defines with
-an estimate, from above, of what `tomllib` keeps for it, and refuses the
-document past 24 MB of estimate. A valid policy is a few tables and keys of
-one or two parts, so even the densest one the 1 048 576-byte cap admits stays
-well under it; a document built to make the reader keep as much as it can is
-measured here in a child capped at 1 GB.
+`bounded_toml` charges every header, line key, long inline key, inline table
+and array a document defines with an estimate of what `tomllib` keeps for it,
+and refuses the document past 24 MB of estimate. A valid policy is a few
+tables and keys of one or two parts, so even the densest one the
+1 048 576-byte cap admits stays well under it. What the budget does not
+charge (short inline keys, one-part keys, values) still costs the reader
+memory: the dearest 1 MB documents found are measured here, each in a child
+whose address space is capped, so a regression stops at the cap instead of
+taking the host's memory.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
+import string
 import subprocess
 import sys
 import textwrap
@@ -27,16 +32,25 @@ from sayfirst_quickstart import launcher as quickstart
 
 REPOSITORY = Path(__file__).resolve().parents[4]
 MAX_POLICY_BYTES = 1_048_576
+NAMES = tuple(
+    "".join(letters)
+    for letters in itertools.product(string.ascii_letters + string.digits + "_-", repeat=3)
+)
 
 
 def _densest_valid_policy() -> bytes:
-    """As many rules as the size cap admits, each as short as the format allows."""
-    head = 'format = 1\n[revision]\nreason = "r"\n'
+    """As many rules as the size cap admits, each as short as the format allows.
+
+    No blanks, and identifiers of one to three letters or digits.
+    """
+    alphabet = string.ascii_lowercase + string.digits
+    identifiers = ["".join(t) for n in (1, 2, 3) for t in itertools.product(alphabet, repeat=n)]
+    head = 'format=1\nrevision.reason="r"\n'
     pieces, size, index = [head], len(head), 0
     while True:
         rule = (
-            f'[[rule]]\nid = "{index}"\ncapability = "a"\nprincipals = ["user:a"]\n'
-            'outcome = "deny"\nreason = "r"\n'
+            f'[[rule]]\nid="{identifiers[index]}"\ncapability="a"\nprincipals=["user:a"]\n'
+            'outcome="deny"\nreason="r"\n'
         )
         if size + len(rule) > MAX_POLICY_BYTES:
             return "".join(pieces).encode()
@@ -49,7 +63,7 @@ def test_the_densest_valid_policy_under_the_size_cap_is_accepted() -> None:
     raw = _densest_valid_policy()
     answer = parse_policy(raw)
     assert isinstance(answer, Policy), answer
-    assert len(answer.rules) > 10_000
+    assert len(answer.rules) == 12_961
 
 
 def _documented_toml() -> list[tuple[str, str]]:
@@ -87,15 +101,14 @@ def test_every_toml_file_and_example_of_the_repository_is_within_the_bounds(
     assert read >= 12
 
 
-def test_the_worst_documents_under_the_size_cap_cost_tens_of_mb(tmp_path: Path) -> None:
+def test_the_documents_at_the_budget_cost_the_reader_tens_of_mb(tmp_path: Path) -> None:
     """Each document is as dear as the budget lets it be, padded to the size cap.
 
-    The padding is the dearest content the budget does not charge (two-part
-    keys in one inline table, about 26 MB for a whole file of them). Measured
-    in a child whose address space is capped at 1 GB, so a budget that let
-    the reader run away stops at the cap instead of taking the host's memory.
+    The padding is two-part keys with integer values in one inline table,
+    which the budget does not charge (about 26 MB for a whole file of them).
+    The time allowed is wide: the work takes about 2 s on an idle host, and
+    the assertion is about memory, not speed.
     """
-    resource = pytest.importorskip("resource")
     probe = textwrap.dedent(
         r"""
         import json, time, tracemalloc, tomllib
@@ -157,24 +170,70 @@ def test_the_worst_documents_under_the_size_cap_cost_tens_of_mb(tmp_path: Path) 
         print(json.dumps(measured))
         """
     )
-    cap = 1_000_000_000
+    measured = _run_capped(probe, cap=1_000_000_000)
+    print(json.dumps(measured, indent=1))  # shown with -rP: the figures the README states
+    for name, result in measured.items():
+        assert result["at_budget"], (name, result)
+        assert result["peak"] < 60_000_000, (name, result)
+        assert result["elapsed"] < 120.0, (name, result)
+
+
+def _run_capped(probe: str, *, cap: int, stdin: str = "") -> dict[str, object]:
+    """Run `probe` in a child whose address space is capped at `cap` bytes; read its JSON."""
+    resource = pytest.importorskip("resource")
 
     def capped() -> None:
         resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
 
     finished = subprocess.run(
         [sys.executable, "-c", probe],
+        input=stdin,
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=600,
         preexec_fn=capped,
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
         check=False,
     )
     assert finished.returncode == 0, finished.stderr[-2000:]
-    measured = json.loads(finished.stdout)
-    print(json.dumps(measured, indent=1))  # shown with -rP: the figures the README states
-    for name, result in measured.items():
-        assert result["at_budget"], (name, result)
-        assert result["peak"] < 60_000_000, (name, result)
-        assert result["elapsed"] < 15.0, (name, result)
+    return json.loads(finished.stdout)
+
+
+#: The dearest documents found under the size cap that pass both bounds: what
+#: the budget does not charge. Each keeps the reader at a few hundred MB, which
+#: is the bound the README states.
+UNCHARGED = {
+    # Two-part keys with array values in one inline table: a table and two
+    # nodes of the reader's bookkeeping each, about 213 MB traced, 245 MB of
+    # process memory.
+    "inline_two_part_keys_with_arrays": (
+        "x={" + ",".join(f"{n}.b=[]" for n in itertools.islice(NAMES, 116_000)) + "}\n"
+    ),
+    # One-part keys with array values, one a line: about 150 MB of process memory.
+    "one_part_keys_with_arrays": "".join(f"{n}=[]\n" for n in itertools.islice(NAMES, 149_000)),
+    # One number of a million digits: the reader's pattern match, about 160 MB.
+    "hexadecimal_integer": "x=0x" + "f" * (MAX_POLICY_BYTES - 5) + "\n",
+}
+
+
+@pytest.mark.parametrize("name", UNCHARGED)
+def test_what_the_budget_does_not_charge_stays_within_the_stated_bound(name: str) -> None:
+    document = UNCHARGED[name]
+    assert len(document.encode()) <= MAX_POLICY_BYTES
+    bounded_toml.check_keys(document)  # both bounds let it through
+    probe = textwrap.dedent(
+        """
+        import json, resource, sys, tomllib
+        document = sys.stdin.read()
+        unit = 1 if sys.platform == "darwin" else 1024  # ru_maxrss: bytes there, kB here
+        before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit
+        tomllib.loads(document)
+        after = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit
+        print(json.dumps({"before": before, "after": after}))
+        """
+    )
+    measured = _run_capped(probe, cap=1_500_000_000, stdin=document)
+    print(name, json.dumps(measured))  # shown with -rP
+    # The whole child's peak resident memory, measured at about 245 MB for the
+    # dearest; the margin absorbs allocator differences between releases.
+    assert measured["after"] < 450_000_000, measured

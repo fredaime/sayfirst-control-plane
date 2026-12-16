@@ -33,3 +33,28 @@ def test_a_key_of_1001_parts_is_the_caller_s_misuse_said_once(
     assert str(config) in errors.getvalue()
     assert "more than 1000 parts" in errors.getvalue()
     assert "Traceback" not in errors.getvalue()
+
+
+def test_a_configuration_the_reader_recurses_on_is_the_caller_s_misuse_said_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nesting too deep for the reader is a `RecursionError`, not a traceback."""
+    import sayfirstd.main
+
+    def recursing(_stream: object) -> object:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    config = tmp_path / "daemon.toml"
+    config.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(sayfirstd.main.bounded_toml, "load", recursing)
+    errors = StringIO()
+    code = main(
+        ["plugins", "list", "--config", str(config)],
+        entry_points=[],
+        stdout=StringIO(),
+        stderr=errors,
+    )
+    assert code == 64
+    assert str(config) in errors.getvalue()
+    assert "recursion" in errors.getvalue()
+    assert "Traceback" not in errors.getvalue()

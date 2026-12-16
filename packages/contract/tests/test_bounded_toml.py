@@ -277,3 +277,54 @@ def test_containers_and_inline_keys_count_against_the_budget(
     monkeypatch.setattr(tomllib, "loads", _never_read)
     with pytest.raises(DocumentCostExceeded):
         bounded_toml.loads(document)
+
+
+@pytest.mark.parametrize(
+    "string",
+    [
+        pytest.param('"""a""""', id="basic_closed_by_four_quotes"),
+        pytest.param('"""a"""""', id="basic_closed_by_five_quotes"),
+        pytest.param("'''a''''", id="literal_closed_by_four_quotes"),
+        pytest.param("'''a'''''", id="literal_closed_by_five_quotes"),
+    ],
+)
+def test_a_key_after_a_multi_line_string_closed_by_extra_quotes_is_counted(
+    monkeypatch: pytest.MonkeyPatch, string: str
+) -> None:
+    """A closing run of four or five quotes keeps one or two in the content.
+
+    Read as a close of three, the quote left over would open a string that
+    never closes, and the scan would stop before the key that follows.
+    """
+    head = f"x = {string}\n"
+    assert tomllib.loads(head)["x"] == "a" + string[0] * (len(string) - 7)
+    assert bounded_toml.loads(head + _bare(MAX_KEY_PARTS) + " = 1\n")
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(KeyPartsExceeded):
+        bounded_toml.loads(head + _bare(MAX_KEY_PARTS + 1) + " = 1\n")
+
+
+_LONG_HEADER = "[" + ".".join(["h"] * MAX_KEY_PARTS) + "]\n"
+
+
+def test_one_part_keys_under_a_long_header_count_against_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each key under a header of h parts makes the reader walk and hold h references."""
+    few = _LONG_HEADER + "".join(f"x{index} = 1\n" for index in range(100))
+    assert bounded_toml.loads(few) == tomllib.loads(few)
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(DocumentCostExceeded):
+        bounded_toml.loads(_LONG_HEADER + "".join(f"x{index} = 1\n" for index in range(3000)))
+
+
+def test_a_row_of_an_array_does_not_shorten_the_header_it_sits_under(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row at the start of a line reads like a header of one part; the long one still counts."""
+    row = "rows = [\n[1, 2],\n]\n"
+    few = _LONG_HEADER + row + "".join(f"x{index} = 1\n" for index in range(100))
+    assert bounded_toml.loads(few) == tomllib.loads(few)
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(DocumentCostExceeded):
+        bounded_toml.loads(_LONG_HEADER + row + "".join(f"x{i} = 1\n" for i in range(3000)))

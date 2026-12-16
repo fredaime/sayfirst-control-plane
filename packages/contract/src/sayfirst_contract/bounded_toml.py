@@ -16,8 +16,9 @@ exactly how `tomllib` reads a key after `[`, `[[`, at the start of a line and
 inside an inline table. Strings of all four kinds and comments are skipped
 whole, so no dot inside one counts. Outside them, a value cannot form a run of
 more than two parts (a float such as `1.5` is `1`, `.`, `5`; a date breaks at
-`:`), so any run of more than 1000 parts is a key, and no document the reader
-accepts with keys of 1000 parts or fewer is refused.
+`:`), so any run of more than 1000 parts is a key: the bound on a key's parts
+refuses no document the reader accepts with keys of 1000 parts or fewer. (The
+document budget below can; it says which.)
 
 Where a string does not close, the scan stops: the reader refuses the
 document at that string, before anything after it.
@@ -26,17 +27,33 @@ The bound on a key's parts holds one key to about 4 MB in the reader. It does
 not hold a document: the reader keeps a key's prefixes until the next header,
 and every table it creates until the end, so keys of 1000 parts filling a
 1 048 576-byte file (the policy size cap) would peak at about 2.3 GB, on every
-interpreter. The same scan therefore charges each header, key, inline table
-and array with an estimate, from above, of what the reader keeps for it
-(`check_keys` gives the rule), and refuses the document as a
-`DocumentCostExceeded` once the estimate passes `DOCUMENT_BUDGET`, 24 MB.
-Measured on 3.12 to 3.14 in a process capped by `RLIMIT_AS`, the dearest
-documents that cap admits peak at about 45 MB in the reader (the budget's
-share, plus up to about 26 MB of short inline keys the budget does not
-charge) and are scanned and read in 1 to 2 s. No realistic file comes near
-the budget: the keys of a valid policy have one or two parts, and the densest valid
-policy the cap admits (12 766 rules) is charged about 17 MB and peaks at
-13.5 MB; a daemon or plugin configuration is a handful of tables.
+interpreter. The same scan therefore charges each header, line key, inline key
+of three parts or more, inline table and array with an estimate of what the
+reader keeps for it (`check_keys` gives the rule), and refuses the document as
+a `DocumentCostExceeded` once the estimate passes `DOCUMENT_BUDGET`, 24 MB.
+The scan takes up to about 0.5 s per MB.
+
+The budget does not charge everything the reader spends. Short inline keys,
+one-part keys and values cost nothing against it, and the reader still spends
+memory on them. Measured on 3.12 to 3.14 in processes capped by `RLIMIT_AS`,
+the dearest 1 048 576-byte documents found that pass both bounds peak at about
+245 MB of process memory (two-part keys with array values in one inline
+table; about 213 MB allocated by the reader), about 160 MB (a single number
+of a million digits, from the reader's pattern match) and about 150 MB
+(one-part keys with array values); a document at the budget made of what it
+does charge peaks at about 45 MB. That is the bound this module gives: a few
+hundred MB for a file under the size cap, not the 2.3 GB to 40 GB it stops.
+
+The estimate is from above for keys and tables, so a document can be refused
+that the reader would read: about 19 900 tables or `[[...]]` rows, two-part
+keys at the start of a line, or values alone on their lines in a multi-line
+array (each read as a key of two parts); about 20 000 rows of an array at the
+start of their lines (each read as a header); about 60 000 inline tables; and,
+under a header of h parts, about 24 MB / (8 * h) one-part keys. No valid
+policy comes near it: the keys of a valid policy have one or two parts, and
+the densest valid policy the size cap admits (12 961 rules, written without
+blanks) is charged about 17 MB and peaks at about 14 MB of process memory
+growth. A daemon or plugin configuration is a handful of tables.
 """
 
 from __future__ import annotations
