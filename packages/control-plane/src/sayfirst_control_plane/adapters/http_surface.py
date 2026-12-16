@@ -244,9 +244,10 @@ _LINGER_SECONDS: Final[float] = 1.0
 """The longest it waits for that request's bytes, counted from its half-close.
 
 A total, never reset by what arrives, so a peer writing a byte at a time holds
-the connection no longer than one that writes nothing. A refused peer can
-already hold a connection for `resolution_timeout_seconds` by never asking,
-so this gives it nothing it did not have."""
+the connection no longer than one that writes nothing. It adds at most this
+long to each connection answered unread, a refused one included, on top of
+the `resolution_timeout_seconds` a refused peer can already hold one for by
+never asking."""
 
 
 def _statuses_the_binding_publishes() -> dict[str, int]:
