@@ -3,18 +3,19 @@
 
 [`sayfirst.gif`](sayfirst.gif) and [`sayfirst.webm`](sayfirst.webm) are one
 run of a selection of the command line's
-[`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/v0.3.3/QUICKSTART.md)
-against sayfirst 0.3.3 as it is published on the package index. Every command
+[`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/v0.4.0/QUICKSTART.md)
+against sayfirst 0.4.0 as it is published on the package index. Every command
 shown was typed into a real shell, and what follows it is what that command
 printed. Hidden lines only create the three-line program and clear the screen
 between scenes.
 
-![A selection of the sayfirst 0.3.3 quickstart, recorded](sayfirst.gif)
+![A selection of the sayfirst 0.4.0 quickstart, recorded](sayfirst.gif)
 
 ## What it shows, in order
 
-1. `uv tool install` puts the client, the daemon and the daemon's operator
-   surface into one environment, every distribution at 0.3.3.
+1. `uv tool install sayfirst==0.4.0` — the product installed whole — puts the
+   client, the daemon and the daemon's operator surface into one environment,
+   every distribution at 0.4.0, and names the three commands it installed.
 2. `sayfirst-daemon up --quickstart` writes a starter policy, starts the
    daemon, and prints its answer to a status request, grade line included:
    `observability`, because in per-user mode the caller can write the store it
@@ -26,8 +27,10 @@ between scenes.
    restarted. The same run ends with exit `1` and `Denied`; the process was
    never started.
 5. `"deny"` becomes `"suspend"`: exit `5`, `Suspended`, and an approval to
-   answer. The client's `approvals approve` answers it, and the next run is the
-   one execution that person's act authorised.
+   answer. The client's `approvals approve` answers it, and its answer names
+   what was approved: the capability, the scope, who asked, the rule and the
+   digest of the arguments. The next run is the one execution that act
+   authorised.
 6. The client's `evidence export` writes the chain the daemon kept to a bundle
    that can be checked offline. The daemon's epoch is still open, so coverage
    is `unknown` and the command exits `7`, « could not check », rather than
@@ -43,8 +46,11 @@ between scenes.
   `ask` of sections 6 and 7, and section 7's `explain`, `trace` and
   closed-epoch exports. It exports before `down`, where the quickstart exports
   after the second `up`.
-- **The install is pinned.** `==0.3.3` on each distribution, split over two
-  lines with `\`, so that a later render records the same release.
+- **The install is one distribution, pinned.** The recording installs
+  `sayfirst==0.4.0`, which depends on the client, the daemon and the operator
+  surface at its own version, where the quickstart installs `sayfirst-cli` with
+  the other two beside it. The pin makes a later render record the same
+  release.
 - **The program file is written by a hidden line**, with the three lines the
   quickstart prints and `cat` then shows.
 - **A refusal's traceback goes to a file.** A refusal is an exception raised
@@ -81,8 +87,9 @@ sayfirst from the index inside the container, so neither a checkout nor
 anything installed on the machine that renders reaches the recording.
 
 `render.sh` keeps a recording only when the run was the one the tape types: the
-text transcript vhs writes beside the video must show, in this order, the three
-distributions installed at 0.3.3, the daemon ready at grade `observability`, the
+text transcript vhs writes beside the video must show, in this order, the four
+distributions installed at 0.4.0 and the three commands they bring, the daemon
+ready at grade `observability`, the
 allowed run, exit `1` with `Denied`, exit `5` with `Suspended`, the approval
 `approved`, the authorised run, the bundle saved with its chain `intact` and
 coverage `unknown` and exit `7`, the daemon stopped, and exit `4` with

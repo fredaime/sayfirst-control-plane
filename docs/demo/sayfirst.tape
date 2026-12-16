@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# A selection of the sayfirst 0.3.3 quickstart, recorded. Every command shown is
+# A selection of the sayfirst 0.4.0 quickstart, recorded. Every command shown is
 # typed into a real shell, and what follows it is what that command printed: the
 # tape installs the published distributions, starts the daemon, and asks it. The
 # hidden lines only create the program file and clear the screen between scenes.
@@ -29,11 +29,9 @@ Enter
 Wait
 Show
 
-Type "# install the client, the daemon and its operator surface: three commands, one environment"
+Type "# one install: the client, the daemon and its operator surface, three commands in one environment"
 Enter
-Type "uv tool install sayfirst-cli==0.3.3 \"
-Enter
-Type "  --with-executables-from sayfirst-control-plane==0.3.3 --with-executables-from sayfirstd==0.3.3"
+Type "uv tool install sayfirst==0.4.0"
 Enter
 Wait
 Sleep 2s
@@ -89,7 +87,7 @@ Enter
 Wait
 Show
 
-Type "# deny becomes suspend: nothing runs until a person answers"
+Type "# deny becomes suspend: nothing runs until the wait is approved"
 Enter
 Type `sed -i 's/outcome = "deny"/outcome = "suspend"/' ~/.sayfirst/quickstart/policy.toml`
 Enter

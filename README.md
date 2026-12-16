@@ -1,56 +1,147 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# SayFirst control plane (`sayfirst-control-plane`) — ask before you act
+<div align="center">
 
-**SayFirst (`sayfirst-control-plane`) is open-source runtime governance for AI
-agents: a local control plane that a program asks before an effect.** The
-daemon answers allow, deny or suspend from a policy file a person can read,
-over a Unix socket that learns who is asking from the kernel; a suspension
-waits for an approval — which a governed program can give itself in every
-deployment this version provides — and every decision is kept in the decision
-store, with a hash-chained record beside it that an offline check finds
-consistent with itself — not authentic, not complete: in this version the
-removal of a chain's last entries is not detected. No cloud account, no token, no port. Its command line is
-[`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
+# SayFirst
+
+### Ask before you act.
+
+**Open-source runtime governance for AI agents.**<br/>
+Before an agent starts a process, opens a URL or opens a database, it asks a
+local control plane, and gets **allow**, **deny** or **suspend until approved**
+from a policy file you can read.
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)
 [![PyPI - sayfirst-cli](https://img.shields.io/pypi/v/sayfirst-cli.svg?label=PyPI%20sayfirst-cli)](https://pypi.org/project/sayfirst-cli/)
 [![gate](https://github.com/fredaime/sayfirst-control-plane/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fredaime/sayfirst-control-plane/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 [![Python versions](https://img.shields.io/pypi/pyversions/sayfirst-control-plane.svg)](https://pypi.org/project/sayfirst-control-plane/)
+<br/>
+[![Audited with Mythos 5.2 under Anthropic's Cyber Verification Program](https://img.shields.io/badge/audited%20with-Mythos%205.2%20%C2%B7%20Anthropic%20CVP-6f42c1.svg)](#security-audited-in-the-open)
+[![Advisories: 6 published](https://img.shields.io/badge/advisories-6%20published-2ea44f.svg)](#security-audited-in-the-open)
 
-**Links:** [control plane on GitHub](https://github.com/fredaime/sayfirst-control-plane) ·
-[control plane on PyPI](https://pypi.org/project/sayfirst-control-plane/) ·
-[`sayfirst-cli` on GitHub](https://github.com/fredaime/sayfirst-cli) ·
-[`sayfirst-cli` on PyPI](https://pypi.org/project/sayfirst-cli/)
+[Quickstart](#quickstart) ·
+[How it works](#how-it-works) ·
+[Security audit](#security-audited-in-the-open) ·
+[Know the limits](#know-the-limits) ·
+[Documentation](#documentation)
 
-[![A selection of the 0.3.3 quickstart, recorded: an allow, a denial, a suspension and its approval, the export with coverage unknown, and could not ask](docs/demo/sayfirst.gif)](docs/demo/README.md)
+[![The sayfirst 0.4.0 quickstart, recorded: an allow, a denial, a suspension and its approval, the export with coverage unknown, and could not ask](docs/demo/sayfirst.gif)](docs/demo/README.md)
 
-This repository is the engine room: the
-daemon that answers, the contract it answers over, the boundary a governed
-program calls, the policy format a person reads, and the evidence chain anyone
-can check afterwards.
+<sub>Every command shown was typed into a real shell, against 0.4.0 as it is
+published on PyPI: <a href="docs/demo/README.md">how the recording is made</a>.</sub>
 
-## The 30-second tour
+</div>
+
+> [!IMPORTANT]
+> **Built for programs that ask, and plain about the ones that will not.**
+> SayFirst governs a program that *calls* it: it is not a sandbox. In this
+> version a governed program can approve its own suspension, and the offline
+> check finds a record consistent with itself, not authentic or complete. Pair
+> it with operating-system sandboxing for code you do not trust, and read
+> [Know the limits](#know-the-limits) before you rely on it.
+
+## Why SayFirst
+
+Agents no longer only talk. They start processes, call APIs and write to
+databases. A prompt can ask a model to behave; it cannot give you an answer you
+can read back afterwards. SayFirst takes the decision out of the model and puts
+it where a person can see it.
+
+| | |
+|---|---|
+| **A policy, not a prompt** | The rules live in one TOML file a person can read and diff. Change one word, `allow` to `deny`, and the next question gets the new answer. Nothing restarts. |
+| **A person, when it matters** | A `suspend` rule parks the request until someone approves or rejects it, once, before a deadline the policy sets. That holds for a program that behaves as asked: in this version a governed program can approve its own wait. |
+| **A record, afterwards** | Every decision is kept, with a hash-chained record beside it that can be exported and checked offline for consistency. |
+| **Local by design** | One daemon, one Unix socket. No cloud account, no token, no open port, and no third-party runtime dependency. The kernel says who is asking. |
+| **Closed when in doubt** | When the control plane cannot be asked, a governed effect does not happen, and that is reported as « could not ask »: never as a denial, never as an allow. |
+| **Audited in the open** | An adversarial security audit of 0.3.3: its first fixes and six advisories are published, and its three high findings are stated as limits. See [Security](#security-audited-in-the-open). |
+
+## Quickstart
+
+Two commands start a control plane on your machine. You need
+[uv](https://docs.astral.sh/uv/) and Python 3.12 to 3.14, on Linux or macOS.
+
+```console
+$ uv tool install sayfirst
+$ sayfirst-daemon up --quickstart
+SayFirst Control Plane ready
+mode: per_user
+socket: /run/user/1000/sayfirst/daemon.sock
+policy: ~/.sayfirst/quickstart/policy.toml
+evidence: ~/.sayfirst/quickstart/evidence
+integrity grade: observability (the caller can write the store; the chain detects accidental corruption only)
+…
+stop: sayfirst-daemon down
+```
+
+`up` prints every path absolute; `~` above stands for your home directory.
+
+The install brings three commands into one environment: the client, `sayfirst`,
+which is published by [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli);
+this repository's daemon, `sayfirst-daemon`; and its operator surface,
+`sayfirstd`.
+
+**Now govern a program you already have.** The client's `instrument run` verb,
+given `--pack subprocess --scope local -- python3 my_agent.py`, runs your
+program with every process it starts through `subprocess` asked about first.
+You change no line of its code. The recording above shows it, and the client's
+[`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md)
+walks every step.
+
+**The policy is a file you edit.** This is the first rule the quickstart writes:
+
+```toml
+[[rule]]
+id = "local-processes-run"
+capability = "process.spawn"
+scope = "local"
+principals = ["user:alice"]
+outcome = "allow"
+reason = "starting a local process is allowed on this machine"
+```
+
+Change `outcome`, save, and run the program again. The daemon reads the file
+when it decides, so nothing is restarted.
+
+| The policy says | What happens to the program | The client's exit code |
+|---|---|---|
+| `"allow"` | It runs. | the program's own |
+| `"deny"` | It stops before the process starts: `Denied`, with a reason code and the decision's reference. | `1` |
+| `"suspend"` | The run stops with `Suspended`, and the request waits for an approval. Once approved, the next run goes through, once. | `5` |
+| *(daemon stopped)* | The effect does not happen: `CouldNotAsk`, never a denial. | `4` |
+
+<details>
+<summary><b>What <code>up --quickstart</code> does, exactly</b></summary>
+
+`up --quickstart` is a first run's convenience over `serve`, and only that. It
+writes a commented starter policy and a per-user configuration under
+`~/.sayfirst/quickstart/` **when they are not there** — a file that exists is
+yours and is never written over — starts this same daemon in the background,
+and says « ready » only once that daemon has answered a status request over its
+socket.
+
+The grade line is the daemon's own answer, not the quickstart's: a per-user
+caller can write the store it is asking about, so the grade is `observability`,
+and a convenient start does not get to say anything better. `sayfirstd status`
+asks the same question later. A second `up` reports the daemon it started as
+« already running », with the socket, policy and evidence that daemon was
+started on — it reads its configuration once — and a `note:` line for each of
+them `daemon.toml` now names differently. `sayfirst-daemon down` stops the
+daemon `up` started and no other: it signals a process only when the start
+instant the system reports for the recorded id, on the boot it was recorded on,
+is the one `up` recorded. A living process it cannot prove is that daemon is
+left running and its record kept, and `down` says so and exits 1.
+
+A deployment of your own goes on using `sayfirst-daemon serve --config` under
+its own supervisor: [`docs/deployment.md`](docs/deployment.md) has the whole of
+it.
+
+</details>
+
+## How it works
 
 A governed program puts one question to a local control plane before it does
 anything that matters: *may I do this, with these arguments, as this account?*
-
-- The daemon answers one of **three** things — **allow**, **deny**, **suspend**
-  — from a policy file a person can read.
-- It listens on a Unix socket and nowhere else, and it learns who is asking
-  from the kernel's own peer credentials. No token, no port, nothing to leak.
-- A suspension is a wait for an approval, which a governed program can give
-  itself in this version. One command ends it, once; the same
-  question asked again is allowed — or denied with the reason the person gave.
-- Every decision is kept in the decision store, and a hash-chained record that a
-  third party can read back and check offline, with the contract distribution
-  alone, no daemon, is kept beside it. A decision the daemon answered is on the
-  chain or in a gap the chain declares, which does not always name it; a
-  decision whose write the store could not confirm is refused to its caller,
-  and the chain may not declare it if it was written after all. The check finds
-  a bundle consistent with itself, not authentic or complete.
-- "Could not ask" is an answer of its own, never written as denied and never
-  as allowed.
 
 ```mermaid
 flowchart LR
@@ -60,29 +151,137 @@ flowchart LR
     V[anyone, offline<br/>sayfirst evidence exports] -. "verify the chain" .-> D
 ```
 
-## Three lines worth repeating
+- **Three outcomes, closed.** The daemon answers **allow**, **deny** or
+  **suspend** from the policy file. An effect no rule names is denied.
+- **The program never decides.** It asks, and it does only what was allowed. The
+  boundary holds the answer as a grant for exactly the question it answers, and
+  stops honouring it the moment any of four things happens: the connection
+  carrying it ends, its lifetime runs out, the policy version it was issued
+  under changes, or the control plane goes silent for a lifetime.
+- **Identity comes from the kernel.** The daemon listens on a Unix socket and
+  nowhere else, and it learns who is asking from the kernel's own peer
+  credentials. There is no token to leak and no port to scan.
+- **An approval is one act, taken once.** A suspension waits for it until the
+  policy's own `review_deadline_seconds`. The allow it produces is the one
+  execution that act authorised; a rejection stands until the wait's deadline,
+  and every ask of that question until then is a deny that says why, and a
+  restart forgets it. In this version a governed program can give that
+  approval itself.
+- **Every decision leaves a record.** It is kept in the decision store, with a
+  hash-chained record beside it that a third party can read back and check
+  offline, with the contract distribution alone and no daemon. A decision the
+  daemon answered is on the chain or in a gap the chain declares, which does
+  not always name it; a decision whose write the store could not confirm is
+  refused to its caller, and the chain may not declare it if it was written
+  after all. The check finds a bundle consistent with itself, not authentic or
+  complete.
+- **« Could not ask » is an answer of its own**, never written as denied and
+  never as allowed.
 
-**The program never decides.** It asks, and it does only what was allowed. The
-boundary holds the answer as a grant for exactly the question it answers, and
-stops honouring it the moment any of four things happens: the connection
-carrying it ends, its lifetime runs out, the policy version it was issued under
-changes, or the control plane goes silent for a lifetime.
+## Security: audited, in the open
 
-**A person is in the loop by construction, not by dashboard.** An approval is
-one person's act, taken once; the deadline is the policy's own
-`review_deadline_seconds`, not the tool's; the allow it produces is the one
-execution that act authorised, and a rejection stands until the wait's own
-deadline — every ask of that question until then is a deny that says why, and a
-restart forgets it. In per-user mode the governed program runs under the
-daemon's own user id, so it can edit its policy and approve its own suspensions;
-that mode does not put a person in the loop against a program that is hostile or
-has been manipulated, and no deployment this version provides prevents a
-governed program from approving its own suspension ([`SECURITY.md`](SECURITY.md)).
+A tool that governs agents has to survive an agent that turns against it. So
+SayFirst was attacked on purpose. What the six advisories fixed is named here,
+and so are the three most serious limits that are not fixed.
 
-**The evidence is honest about itself.** The two paragraphs below are the
-product's spine, not a footnote — read them before anything else on this page.
+**In December 2026 the maintainer ran an adversarial security audit of release
+0.3.3 with Mythos 5.2, Anthropic's model, used with verified access under
+Anthropic's Cyber Verification Program (CVP).**
 
-## The grade, said plainly
+| | |
+|---|---|
+| **Scope** | Both repositories and the ten packages of 0.3.3 as published on PyPI, on seven axes: the daemon process and identity, the request surface, decision semantics, evidence, instrumentation, the clients and the human approval path, and the supply chain. |
+| **Adversary** | The one the audit took: a governed program that is hostile or has been manipulated — an agent hit by a prompt injection — and that still calls the boundary. |
+| **Method** | Read-only, in a sandbox. Every finding is anchored in the code, and the serious ones were reproduced against real daemons, in per-user mode and, for several, in system mode with separate accounts. |
+| **Result** | 38 findings, 3 of them high. |
+
+**What was done with it.** Release 0.4.0 is the first round of fixes. Six
+advisories are published, each with a CVE requested:
+
+| Advisory | What was wrong in 0.3.3 |
+|---|---|
+| [GHSA-cp2p-qxmc-vvqh](https://github.com/fredaime/sayfirst-control-plane/security/advisories/GHSA-cp2p-qxmc-vvqh) | An allowed decision could be missing from the evidence chain without a declared gap. |
+| [GHSA-575h-27mg-r5hq](https://github.com/fredaime/sayfirst-control-plane/security/advisories/GHSA-575h-27mg-r5hq) | A corrupted line of the evidence chain silently stopped evidence recording. |
+| [GHSA-276v-33rg-9w5j](https://github.com/fredaime/sayfirst-control-plane/security/advisories/GHSA-276v-33rg-9w5j) | Approvals did not show what they approve. The fix is partial, and the advisory says what remains. |
+| [GHSA-w6cc-48qr-jcm7](https://github.com/fredaime/sayfirst-cli/security/advisories/GHSA-w6cc-48qr-jcm7) | Evidence checks could exit with « could not check » or success for a falsified or unreadable bundle. |
+| [GHSA-gp99-mxqr-rcvx](https://github.com/fredaime/sayfirst-cli/security/advisories/GHSA-gp99-mxqr-rcvx) | `instrument verify` could import code from the working directory or the script's directory. |
+| [GHSA-39m7-w92c-vvrj](https://github.com/fredaime/sayfirst-cli/security/advisories/GHSA-39m7-w92c-vvrj) | Terminal output could be rewritten by control and bidirectional characters from the daemon or a bundle. |
+
+- **Each batch of fixes was reviewed before it was accepted.** The fixes were
+  written by AI agents under the maintainer's direction, and a separate AI
+  reviewer read each batch adversarially and could refuse it. Several batches
+  were refused more than once before they were accepted. Every arbitration was
+  the maintainer's decision, and each fix ships with its regression tests. [`CHANGELOG.md`](CHANGELOG.md) names every change.
+- **The three high findings are not fixed yet, and they are not hidden.** They
+  are limits of the design in this version: a governed program can approve its
+  own suspension, a hostile program can forge the verdict of `instrument
+  verify`, and a fabricated evidence bundle can pass the offline check.
+  [Know the limits](#know-the-limits) and [`SECURITY.md`](SECURITY.md) state
+  each of them. Separating the one who asks from the one who approves is
+  planned, with no date; no date is given for the other two. Other findings
+  are open too: the report stays private until they are fixed, and
+  `CHANGELOG.md` names every fix as it ships.
+- **Releases can be verified.** Every file of 0.4.0 on PyPI is published from
+  GitHub Actions by trusted publishing, with no long-lived token, and carries a
+  signed attestation of the repository that built it:
+
+  ```console
+  $ uvx pypi-attestations verify pypi --repository https://github.com/fredaime/sayfirst-control-plane pypi:sayfirst_contract-0.4.0-py3-none-any.whl
+  OK: sayfirst_contract-0.4.0-py3-none-any.whl
+  ```
+
+- **Found something?** Report it through
+  [GitHub's private vulnerability reporting](https://github.com/fredaime/sayfirst-control-plane/security/advisories/new),
+  never in a public issue. [`SECURITY.md`](SECURITY.md) says what counts.
+
+The audit is the maintainer's own work. Anthropic has not reviewed, certified
+or endorsed SayFirst. An audit lowers risk; it does not prove that no
+vulnerability is left.
+
+## Know the limits
+
+This section is the product's spine, not a footnote.
+
+- **Not a sandbox.** A governed program *calls* the boundary; a program that
+  does not call it is not governed, and nothing here stops it. Pair this with
+  operating-system sandboxing for code you do not trust (article 2).
+- **A governed program can approve its own suspension.** No deployment this
+  version provides prevents it. In per-user mode the program runs under the
+  daemon's own user id, so it can also edit its policy: that mode does not put
+  a person in the loop against a program that is hostile or has been
+  manipulated ([`SECURITY.md`](SECURITY.md)).
+- **No proof, no tamper detection.** The hash chain catches accidental
+  corruption and incomplete tampering; a program that can replace the store can
+  rewrite the chain whole and nothing would notice, and the removal of the last
+  entries of a chain is not detected.
+- **`confirmed` means consistent with itself.** An offline check of a bundle
+  uses no key and no signature: it does not say the bundle is authentic or
+  complete, and a fabricated bundle can be `confirmed` with `coverage: complete`.
+- **`instrument verify` vouches for a cooperative program only.** A hostile
+  program can forge its verdict.
+- **The client's `instrument run` can fail open.** It asks about the calls a
+  pack names — today `subprocess.Popen`, `urllib.request.urlopen` and
+  `sqlite3.connect` — and an effect the interposition does not reach runs
+  unasked: a decision never taken, not a denial overridden. `instrument verify`
+  reports an unasked call of a kind the pack names as a finding, answers
+  « could not check » for the other routes the pack names, and sees nothing of
+  a route no pack names.
+- **Honest verdicts rather than flattering ones.** A bundle taken while the
+  daemon's epoch is open reports `coverage: unknown` and exits `7` — « could
+  not check », not « broken ». A decision a person granted re-derives as
+  `unverifiable`, cause `reason_outside_recipe`: a policy file cannot
+  re-derive a human act.
+- **No fleet, no tenancy, no console.** Article 1 keeps them out on purpose:
+  they belong to products built on top, which depend on this, never the reverse.
+- **Two rules held by review rather than by code** — a store adapter's proof of
+  exclusivity, and re-evaluating a grade *at* the documented interval instead
+  of when an idle connection next asks. Article 7's own Guard says so, and
+  `docs/exceptions.md` holds no entry relaxing it: both rules stay binding.
+- **One number is « not reported »** for this release, never zero: article 18
+  measures it beyond the boundary, where nothing here can check it
+  (`docs/NEUTRALITY.md`).
+
+### The grade, said plainly
 
 A deployment of this version is graded **observability** — the governed program
 can write or replace the evidence store, so the record it keeps is one that
@@ -99,97 +298,10 @@ prove that exclusivity. It is a rule this project holds itself to, not a
 capability shipped here — which is why the grade this version reports is the
 conservative one. [`SECURITY.md`](SECURITY.md) states all three.
 
-## Install
-
-```console
-$ uvx --from sayfirst-cli==0.4.0 sayfirst --help
-usage: sayfirst [-h]
-                {ask,trace,explain,evidence,approvals,instrument,packs} ...
-…
-```
-
-Seven verbs; `uv tool install sayfirst-cli==0.4.0` keeps them on your path.
-Every distribution is on the index at 0.4.0: the client `sayfirst-cli`, and
-from this repository the daemon (`sayfirst-control-plane`), its operator
-surface (`sayfirstd`), the contract (`sayfirst-contract`), the boundary
-(`sayfirst-boundary`), the contract's fake (`sayfirst-contract-stub`), the
-two conformance kits (`sayfirst-conformance`, `sayfirst-testing`) and
-`sayfirst-daemon`, which holds the name of the daemon's command and installs
-the daemon. A checkout
-of this repository runs them too:
-`uv sync --frozen --all-packages && uv run --frozen sayfirst-daemon --help`.
-
-**Upgrading from 0.3.x.** Upgrade the daemon first: 0.4.0 serves contract
-generations 2 and 1, while a client of 0.4.0 speaks generation 2 only and is
-answered `generation_unsupported` by a daemon of 0.3.3. Release 0.3.x receives
-no fixes; the security fixes of 0.4.0 are in 0.4.0 only
-([`CHANGELOG.md`](CHANGELOG.md), [`SECURITY.md`](SECURITY.md)).
-
-## Try it in three commands
-
-```console
-$ uv tool install sayfirst-cli --with-executables-from sayfirst-control-plane --with-executables-from sayfirstd
-$ sayfirst-daemon up --quickstart
-```
-
-The third is the product client's, and it is shown where that command is
-published — the client's
-[`README`](https://github.com/fredaime/sayfirst-cli/blob/main/README.md): its
-`instrument run` verb, given `--pack subprocess --scope local -- python3
-my_agent.py`, runs a program you already have with every process it starts
-asked about first. It is told neither where this daemon is nor where the pack
-is: the address is the per-user default, which the daemon and the client each
-compute by the one rule the contract distribution publishes, and `subprocess`
-names a pack the client ships and finds by that name — a rule of the client's
-alone.
-
-`up --quickstart` is a first run's convenience over `serve`, and only that. It
-writes a commented starter policy and a per-user configuration under
-`~/.sayfirst/quickstart/` **when they are not there** — a file that exists is
-yours and is never written over — starts this same daemon in the background,
-and says « ready » only once that daemon has answered a status request over its
-socket:
-
-```console
-$ sayfirst-daemon up --quickstart
-SayFirst Control Plane ready
-mode: per_user
-socket: /run/user/1000/sayfirst/daemon.sock
-policy: ~/.sayfirst/quickstart/policy.toml
-evidence: ~/.sayfirst/quickstart/evidence
-integrity grade: observability (the caller can write the store; the chain detects accidental corruption only)
-…
-stop: sayfirst-daemon down
-```
-
-`up` prints every path absolute; `~` above stands for your home directory. The
-grade line is the daemon's own answer, not the quickstart's: a per-user caller
-can write the store it is asking about, so the grade is `observability`, and a
-convenient start does not get to say anything better. `sayfirstd status` asks
-the same question later. A second `up` reports the daemon it started as
-« already running », with the socket, policy and evidence that daemon was
-started on — it reads its configuration once — and a `note:` line for each of
-them `daemon.toml` now names differently. `sayfirst-daemon down` stops the
-daemon `up` started and no other: it signals a process only when the start
-instant the system reports for the recorded id, on the boot it was recorded on,
-is the one `up` recorded. A living process it cannot prove is that daemon is
-left running and its record kept, and `down` says so and exits 1;
-[`docs/deployment.md`](docs/deployment.md) has the whole of it.
-
-The client's
-[`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md)
-walks the whole of it: an allow, a denial by changing one word of the policy, a
-suspension and the person who ends it, the check, and the chain read back. Every
-command on it was run, in that order, before it was written down. Those three
-commands were run against 0.3.3, the release recorded above, and every
-distribution they install is on the index (the section above). A deployment of your own goes on using
-`sayfirst-daemon serve --config`
-under its own supervisor — [`docs/deployment.md`](docs/deployment.md).
-
 ## What you get
 
 The daemon and the boundary are here; the verbs below are the client's, and the
-client is a repository of its own (see Architecture).
+client is a repository of its own (see [Architecture](#architecture)).
 
 - **Three outcomes, closed** (article 1), with exit codes a shell can branch on:
   `0` allow, `1` deny, `5` suspend, `3` refused, `4` could not ask.
@@ -216,45 +328,71 @@ client is a repository of its own (see Architecture).
   replays the published scenarios against a real server, and `sayfirstd status`
   names the caller's grade, its basis and the active privacy provider.
 
-## What it is not, yet
+## Install and upgrade
 
-- **Not a sandbox.** A governed program *calls* the boundary; a program that
-  does not call it is not governed, and nothing here stops it. Pair this with
-  operating-system sandboxing for code you do not trust (article 2).
-- **No proof, no tamper detection.** The hash chain catches accidental
-  corruption and incomplete tampering; a program that can replace the store can
-  rewrite the chain whole and nothing would notice, and the removal of the last
-  entries of a chain is not detected. See the grade above.
-- **`confirmed` means consistent with itself.** An offline check of a bundle
-  uses no key and no signature: it does not say the bundle is authentic or
-  complete, and a fabricated bundle can be `confirmed` with `coverage: complete`.
-- **Per-user mode is not a person in the loop against a hostile program.** The
-  program shares the daemon's user id, so it can edit its policy and approve its
-  own suspensions; no deployment this version provides prevents the latter.
-- **Honest verdicts rather than flattering ones.** A bundle taken while the
-  daemon's epoch is open reports `coverage: unknown` and exits `7` — « could
-  not check », not « broken ». A decision a person granted re-derives as
-  `unverifiable`, cause `reason_outside_recipe`: a policy file cannot
-  re-derive a human act.
-- **No fleet, no tenancy, no console.** Article 1 keeps them out on purpose:
-  they belong to products built on top, which depend on this, never the reverse.
-- **Two rules held by review rather than by code** — a store adapter's proof of
-  exclusivity, and re-evaluating a grade *at* the documented interval instead
-  of when an idle connection next asks. Article 7's own Guard says so, and
-  `docs/exceptions.md` holds no entry relaxing it: both rules stay binding.
-- **One number is « not reported »** for this release, never zero: article 18
-  measures it beyond the boundary, where nothing here can check it
-  (`docs/NEUTRALITY.md`).
+```console
+$ uv tool install sayfirst==0.4.0
+```
+
+That one distribution, published from the client's repository, installs the
+client, the daemon and the operator surface, all at 0.4.0. If the three
+commands are already installed as the tool `sayfirst-cli`, remove it first:
+`uv` refuses to write a command another tool already owns.
+
+```console
+$ sayfirst-daemon down
+$ uv tool uninstall sayfirst-cli
+$ uv tool install sayfirst==0.4.0
+```
+
+To try the client without installing anything:
+
+```console
+$ uvx --from sayfirst-cli==0.4.0 sayfirst --help
+usage: sayfirst [-h]
+                {ask,trace,explain,evidence,approvals,instrument,packs} ...
+…
+```
+
+Every distribution is on the index at 0.4.0: the client `sayfirst-cli` and
+`sayfirst`, the product installed whole, and from this repository the daemon (`sayfirst-control-plane`), its operator
+surface (`sayfirstd`), the contract (`sayfirst-contract`), the boundary
+(`sayfirst-boundary`), the contract's fake (`sayfirst-contract-stub`), the
+two conformance kits (`sayfirst-conformance`, `sayfirst-testing`) and
+`sayfirst-daemon`, which holds the name of the daemon's command and installs
+the daemon. A checkout of this repository runs them too:
+`uv sync --frozen --all-packages && uv run --frozen sayfirst-daemon --help`.
+
+**Upgrading from 0.3.x.** Upgrade the daemon first: 0.4.0 serves contract
+generations 2 and 1, while a client of 0.4.0 speaks generation 2 only and is
+answered `generation_unsupported` by a daemon of 0.3.3. Release 0.3.x receives
+no fixes; the security fixes of 0.4.0 are in 0.4.0 only
+([`CHANGELOG.md`](CHANGELOG.md), [`SECURITY.md`](SECURITY.md)).
+
+## Documentation
+
+| If you want to… | Read |
+|---|---|
+| Walk the whole flow, step by step | the client's [`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md) |
+| Use the `sayfirst` command | the client's [`README`](https://github.com/fredaime/sayfirst-cli/blob/main/README.md) |
+| Deploy a daemon, per-user or system-wide | [`docs/deployment.md`](docs/deployment.md) |
+| Know what is and is not protected | [`SECURITY.md`](SECURITY.md) |
+| See how it compares with other projects | [`docs/COMPARISON.md`](docs/COMPARISON.md) |
+| See how it can support the EU AI Act's Articles 12 and 14 | [`docs/EU-AI-ACT.md`](docs/EU-AI-ACT.md) |
+| See an agent governed end to end | [`sayfirst-governed-agent-demo`](https://github.com/fredaime/sayfirst-governed-agent-demo) |
+| Read the rules the project holds itself to | [`CONSTITUTION.md`](CONSTITUTION.md) |
+| See what changed | [`CHANGELOG.md`](CHANGELOG.md) |
 
 ## Architecture
 
 | Repository | What it is | Distributions |
 |---|---|---|
-| [`sayfirst-control-plane`](https://github.com/fredaime/sayfirst-control-plane) | this one: the daemon, the contract, the boundary, the policy format, the evidence chain | eight, below |
-| [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli) | the `sayfirst` command: ask, trace, explain, evidence, approvals, instrument, packs | `sayfirst-cli` |
+| [`sayfirst-control-plane`](https://github.com/fredaime/sayfirst-control-plane) | this one, the engine room: the daemon, the contract, the boundary, the policy format, the evidence chain | eight, below |
+| [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli) | the `sayfirst` command: ask, trace, explain, evidence, approvals, instrument, packs | `sayfirst-cli`, and `sayfirst`, the product installed whole |
 | [`sayfirst-governed-agent-demo`](https://github.com/fredaime/sayfirst-governed-agent-demo) | an agent governed end to end, four capabilities and four answers set in one policy file — the demonstrator, not a product | none; cloned and run |
 
-Inside this repository:
+<details>
+<summary><b>Inside this repository</b></summary>
 
 - **`packages/contract`** — generation 2 of the transport-neutral domain
   contract and its generated HTTP-over-Unix-socket binding, with generation
@@ -281,9 +419,12 @@ Inside this repository:
   — the replay that proves a server, the scriptable fake that decides nothing,
   and the port suites an adapter passes to be a provider.
 
-## Guards, the gate and contributing
+</details>
 
-Every claim above is checked by something in this tree. The whole of it:
+## Contributing
+
+Contributions are welcome. What this page says about the code is held by
+guards in this tree, and the whole gate is three commands:
 
 ```console
 $ uv run --frozen --all-packages pytest
@@ -309,8 +450,9 @@ ever offers a grade this version cannot obtain. Sign off every commit
 
 ## Status
 
-**0.2.0 is the first public release**; [`CHANGELOG.md`](CHANGELOG.md) says what
-it carries. This repository was born empty on 2026-09-01 under the Apache
+**0.4.0 is the current release**, and the first one after the security audit.
+0.2.0 was the first public release; [`CHANGELOG.md`](CHANGELOG.md) says what
+each one carries. This repository was born empty on 2026-09-01 under the Apache
 License 2.0. Its first content is its constitution —
 [`CONSTITUTION.md`](CONSTITUTION.md) — which binds everything that arrived
 after it, and every other open repository of the project, which adopts it by
@@ -322,3 +464,9 @@ asks for; the sweep of a connection that holds no grant and asks nothing
 (article 10); the number `docs/NEUTRALITY.md` will publish once the integrating
 side reports one; and the corporate contributor agreement, `CCLA.md`, once
 counsel approves it.
+
+<div align="center">
+
+**If SayFirst is useful to you, a star helps other people find it.**
+
+</div>

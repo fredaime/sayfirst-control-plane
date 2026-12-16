@@ -7,7 +7,7 @@
 #
 # The tape runs in the image docs/demo/Dockerfile describes, as an ordinary
 # account with an empty home directory, so nothing installed on this machine
-# reaches it: it installs sayfirst 0.3.3 from the index as a reader would. The
+# reaches it: it installs sayfirst 0.4.0 from the index as a reader would. The
 # recording is kept only when its transcript shows each outcome the tape asks
 # for, in order, and the GIF is under 2 MB; otherwise nothing here is written.
 # Needs Docker, Python 3, GNU tar and stat, and network access to the
@@ -51,9 +51,11 @@ done
 # or out of order, means the run was not the one the tape types, and nothing
 # is kept. An entry starting with "=" is a whole line; any other is part of one.
 expected=(
-  "+ sayfirst-cli==0.3.3"
-  "+ sayfirst-control-plane==0.3.3"
-  "+ sayfirstd==0.3.3"
+  "+ sayfirst==0.4.0"
+  "+ sayfirst-cli==0.4.0"
+  "+ sayfirst-control-plane==0.4.0"
+  "+ sayfirstd==0.4.0"
+  "Installed 3 executables: sayfirst, sayfirst-daemon, sayfirstd"
   "SayFirst Control Plane ready"
   "integrity grade: observability"
   "=hello"
