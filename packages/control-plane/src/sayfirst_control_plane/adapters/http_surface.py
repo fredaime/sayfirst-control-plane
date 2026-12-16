@@ -642,7 +642,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             and encoding.strip().lower() == "chunked"
             and self._skip_chunked()
         )
-        self.close_connection = not framed
+        # A framing skipped to its end lets the connection be kept, which this
+        # daemon offers and never imposes: a caller that said it is done with
+        # the connection, by its `Connection: close` or by a version that does
+        # not keep connections, has its close kept (`_answered_on_the_connection`).
+        self.close_connection = self.close_connection or not framed
         self._request_read_whole = framed
         self._send_problem(
             "request_malformed",
