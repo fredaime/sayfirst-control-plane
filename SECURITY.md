@@ -214,6 +214,12 @@ This records a fact about that repository, not a change to the rule. Article
 it from the constitution would be an **amendment under article 16**, and this
 document does not make one.
 
+## Supported versions
+
+Release 0.4.0 is supported for security fixes. Releases 0.3.x and earlier
+receive none. Upgrade the daemon first: a client of 0.4.0 speaks contract
+generation 2 only, and a daemon of 0.3.3 answers it `generation_unsupported`.
+
 ## Reporting a vulnerability
 
 Do not open a public issue. Use GitHub's **private vulnerability reporting**

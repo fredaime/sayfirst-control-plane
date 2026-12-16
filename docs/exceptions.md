@@ -24,7 +24,7 @@ record and of every persisted structure."
 operation or structure. `Decision`, `DecisionStore.append` and
 `DecisionStore.get` carry `scope` and are not covered.
 
-**Stated reason.** the policy authority is one administrator-owned file whose rules each carry their own scope, so no single scope is true of the file, of a load of it, or of a rebuild from it; making the read per-scope would make the published policy status scope-dependent, which needs a request member generation one does not define and so opens contract generation two.
+**Stated reason.** the policy authority is one administrator-owned file whose rules each carry their own scope, so no single scope is true of the file, of a load of it, or of a rebuild from it; making the read per-scope would make the published policy status scope-dependent, which needs a request member that a contract generation must define.
 
 **Compensating evidence.** Every rule of the authority carries its own `scope`,
 matched exactly with no wildcard, so the partition article 5 asks for holds
@@ -243,10 +243,13 @@ users exposed for that time.
 
 **Compensating evidence.** The fixes were already public on `main` before the
 release, so the release adds no disclosure. Each block of the release was
-reviewed adversarially and independently of its author before it was accepted.
-The gates of the repository ran on the release tree: the whole suite, the
-format and lint checks, and `build_contract.py --check`, which holds the
-generated artefacts to their sources. Generation 1 is kept byte for byte as
+reviewed adversarially by a separate reviewer before it was merged, and the
+generation-2 block was reviewed again, on a different model, until it was
+accepted; no human or organisationally independent review is claimed. The
+tag is cut only on a commit whose whole gate is green on the default branch,
+as `docs/publication-checklist.md` requires: the whole suite, the format and
+lint checks, and `build_contract.py --check`, which holds the generated
+artefacts to their sources. Generation 1 is kept byte for byte as
 release 0.3.3 published it and is served beside generation 2 until its
 deprecation window ends, so no client is cut off by this exception
 (`CHANGELOG.md`, release 0.4.0).

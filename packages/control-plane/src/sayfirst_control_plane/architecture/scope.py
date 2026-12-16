@@ -47,8 +47,8 @@ POLICY_AUTHORITY_EXEMPTION = (
     "the policy authority is one administrator-owned file whose rules each carry "
     "their own scope, so no single scope is true of the file, of a load of it, or "
     "of a rebuild from it; making the read per-scope would make the published "
-    "policy status scope-dependent, which needs a request member generation one "
-    "does not define and so opens contract generation two"
+    "policy status scope-dependent, which needs a request member that a "
+    "contract generation must define"
 )
 
 #: The reason the policy archive is exempt, published in `docs/exceptions.md`, entry 3.
