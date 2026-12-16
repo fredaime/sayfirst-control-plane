@@ -157,6 +157,53 @@ it. Upgrade the daemon first: it serves generations 2 and
 - A connection the daemon answers before reading its body is now half-closed
   and drained for at most 1 MB or 1 s before it is closed, so a client still
   writing its request receives the answer.
+- **A chunked request keeps a caller's close.** A request whose chunked body
+  the daemon skipped to its end, sent with `Connection: close` or over
+  HTTP/1.0 without keep-alive, is answered with `Connection: close` and the
+  connection ends; before, it stayed open.
+- **The fake reads a request's body before it answers, as the daemon does.**
+  It reads it within the daemon's 65 536-byte bound, for every method. A body
+  past that bound, or framed by `Transfer-Encoding`, is refused
+  `request_malformed`. A connection answered before its body was read ends in
+  stages (at most 1 MB or 1 s), so a client still writing reads the answer
+  instead of a broken pipe. A refusal given before the route is in the
+  generation the daemon answers it in: the query's, else the one a body read
+  within the bound declares, else the oldest one served. The fake still has
+  no read timeout, so a peer that declares a body and never sends it holds a
+  thread, now on every method.
+- **New public module `sayfirst_contract.bounded_toml`.** It reads TOML under
+  limits that do not depend on the interpreter: `loads`, `load`,
+  `check_keys`, `MAX_KEY_PARTS` (1000), `DOCUMENT_BUDGET` (24 MB) and
+  `upgrade_floor`. Its two refusals, `KeyPartsExceeded` and
+  `DocumentCostExceeded`, are `tomllib.TOMLDecodeError`s.
+- **SayFirst limits what reading a TOML file may cost, on every
+  interpreter.** The policy, the daemon configuration,
+  `sayfirstd plugins list --config` and the policy bytes in an evidence
+  export go through `sayfirst_contract.bounded_toml`. It refuses a dotted key
+  of more than 1000 parts, and a file whose headers, keys, inline tables and
+  arrays add up to more than a 24 MB estimate of what the reader keeps. A
+  policy past either limit is `malformed`, a configuration is
+  `configuration_unreadable` (exit 78), and the evidence verifier reports
+  `policy_unparseable`. Before this release the per-key limit came from the
+  interpreter (gh-149231, from 3.12.14, 3.13.14 and 3.14.6): an older
+  interpreter could run out of memory on a few hundred kB, and any could
+  reach about 2.3 GB reading a 1 MB file. One read of the dearest 1 MB file
+  found now takes about 260 MB. The daemon re-reads a policy that fails to
+  load on every decision, without a lock, so simultaneous decisions each pay
+  that cost (8 at once reached 1.1 GB); serialising that reload is planned
+  for a later release, and the policy file is administrator-controlled. The
+  budget can refuse unusual valid TOML, for example about 20 000 tables or
+  array rows each on its own line; it refuses no valid policy.
+- **The daemon names an outdated Python on its start log.** On an
+  interpreter older than 3.12.14, 3.13.14 or 3.14.6 it writes one `python:`
+  line naming the running release and the one to upgrade to, and still
+  starts. Upgrading Python is recommended.
+- **A file the TOML reader raises on is refused by name, not with a
+  traceback.** A daemon configuration that is not UTF-8, holds an integer
+  past 4 300 digits or nests too deeply is `configuration_unreadable`
+  (exit 78); the same in an evidence export's policy bytes is
+  `policy_unparseable`; nesting too deep for `sayfirstd plugins list` exits
+  64.
 - The fake refuses as the daemon does a delegation `status` that is empty
   or not text, `correlation`, `delegation` and `reason` sent as `null`, and
   a read whose query names `contract_generation` twice, and reads a

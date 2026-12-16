@@ -568,14 +568,15 @@ What the budget does not charge (short inline keys, one-part keys, values)
 still costs memory. Measured on Python 3.12 to 3.14 under an address-space
 cap, one read of the dearest 1 048 576-byte files found that pass both
 bounds takes about 260 MB of resident memory in the daemon (two-part keys
-with array values in one inline table), 160 MB (one number of a million
-digits) or 150 MB (one-part keys with array values). That figure is per
+with array values in one inline table); the other two families, measured in
+a bare process, take 160 MB (one number of a million digits) and 150 MB
+(one-part keys with array values). That figure is per
 read, and it is not the daemon's bound. While a policy file fails to load,
 every decision asked reads it again, each on its own connection's thread and
 with no lock around the read, so asks that arrive together multiply the
 cost: on 3.14.4, 4 at once took the daemon to 634 MB and 8 to 1.1 GB, and 16
 under a 2 GB address-space cap ran out of memory — the daemon survived and
-answered `policy_unavailable`, failing closed, but it is not bounded by one
+answered `policy_unavailable` (one ask `internal`), failing closed, but it is not bounded by one
 read. The per-key and document limits stop the growth of each read (2.3 GB
 to 40 GB without them); serialising the reload, so that one read is the
 bound, is planned for a later release. The policy file is
