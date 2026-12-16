@@ -99,6 +99,11 @@ the hosting platform.
   locally by hand instead, on the release branch, recorded below under "What the dry run proved,
   and when". After publication, dispatch the release workflow in CI the same way, with `publish`
   left `false`, and read what it built from the run's summary.
+- [ ] **Open the issue `RFC: contract generation 2` at publication**, on the public repository, on
+  the day the release is published (exception register entry 6, `docs/exceptions.md`). Release
+  0.4.0 opens contract generation 2 without a request for comments; the exception holds only if
+  this one is opened and held open for fourteen days. No file here can read whether it was
+  opened.
 - [ ] **Cut the tag on a commit whose whole gate is green on the default branch.** A tag reproduces
   one leg of the gate and no more, while the other legs run on pushes to the default branch and
   on pull requests — `.github/workflows/ci.yml` says which runs where — so the last place every

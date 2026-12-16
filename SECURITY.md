@@ -140,8 +140,9 @@ only visible ASCII in `correlation`. That protects clients that speak
 generation 2, and no more:
 
 - Generation 1 is served beside it until its deprecation window ends (a
-  release at least 0.6.0, built at least six months after 2026-12-09, a date
-  that is moved to the publication date of 0.4.0 before it is released). A
+  release at least 0.6.0, built at least six months after 2026-12-16, the
+  publication date of 0.4.0 and so the day the deprecation begins: not before
+  2027-06-16). A
   request that declares generation 1 is accepted with these characters and
   recorded, so for a client that chooses generation 1 the daemon does not
   refuse them.
@@ -212,6 +213,12 @@ This records a fact about that repository, not a change to the rule. Article
 0's second path stands for repositories where no such object exists; removing
 it from the constitution would be an **amendment under article 16**, and this
 document does not make one.
+
+## Supported versions
+
+Release 0.4.0 is supported for security fixes. Releases 0.3.x and earlier
+receive none. Upgrade the daemon first: a client of 0.4.0 speaks contract
+generation 2 only, and a daemon of 0.3.3 answers it `generation_unsupported`.
 
 ## Reporting a vulnerability
 

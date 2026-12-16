@@ -85,6 +85,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+    env:
+      # On ubuntu the runner's own /usr/bin/python3.14 was 3.14.4, which
+      # predates the key-part limit of tomllib (gh-149231). On macOS the
+      # interpreter was Homebrew's 3.14.10, which carries the fix: there this
+      # setting moves the run from Homebrew's build to a uv-managed one, so both
+      # legs run on the same kind of interpreter, as the `gate` job does.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -176,6 +183,11 @@ jobs:
   constitution:
     name: the Guard column is traceable
     runs-on: ubuntu-latest
+    env:
+      # The runner's own /usr/bin/python3.14 was 3.14.4, which predates the
+      # key-part limit of tomllib (gh-149231). A uv-managed interpreter is the
+      # current patch release of the series, as in the `gate` job.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       # The whole history, like every other checkout here. This leg reads the
       # tree and not the log, so the depth costs it nothing; what it buys is

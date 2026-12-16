@@ -43,6 +43,11 @@ licence of contributed code and seeks none (constitution, articles 15 and 16).
 Amendments to the constitution follow the same path with the lead's approval
 required, and are recorded in the changelog with their rationale.
 
+A departure from this path is an entry of the exception register,
+[`docs/exceptions.md`](docs/exceptions.md), never a silent one. Entry 6 records
+the one so far: release 0.4.0, which opens contract generation 2, was published
+without a request for comments.
+
 ## Security disclosure
 
 Report a vulnerability privately (see [`SECURITY.md`](SECURITY.md)); never in a

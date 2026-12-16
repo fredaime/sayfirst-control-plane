@@ -24,7 +24,7 @@ record and of every persisted structure."
 operation or structure. `Decision`, `DecisionStore.append` and
 `DecisionStore.get` carry `scope` and are not covered.
 
-**Stated reason.** the policy authority is one administrator-owned file whose rules each carry their own scope, so no single scope is true of the file, of a load of it, or of a rebuild from it; making the read per-scope would make the published policy status scope-dependent, which needs a request member generation one does not define and so opens contract generation two.
+**Stated reason.** the policy authority is one administrator-owned file whose rules each carry their own scope, so no single scope is true of the file, of a load of it, or of a rebuild from it; making the read per-scope would make the published policy status scope-dependent, which needs a request member that a contract generation must define.
 
 **Compensating evidence.** Every rule of the authority carries its own `scope`,
 matched exactly with no wildcard, so the partition article 5 asks for holds
@@ -38,9 +38,13 @@ names none.
 
 **Restoration condition.** The exception ends when the policy authority is read
 per scope. That makes the policy status answer scope-dependent, which needs a
-request member contract generation one does not define, so it lands with the
-generation that opens — at the latest with the block that opens generation two —
-and this entry is removed in the same change.
+request member that a contract generation must define. Generation 2, opened by
+release 0.4.0, did not define one, so the condition is met by the first
+generation that defines a request member naming a scope for the policy status,
+and this entry is removed in the same change. This condition was moved on
+2026-12-16: it used to say that it would be met at the latest with the block
+that opens generation two, and generation 2 did not define a per-scope policy
+status request member.
 
 ## 3 — The policy archive carries no `scope`
 
@@ -215,3 +219,47 @@ run against the published suite through that seam like any other, the fixture in
 in the same change. Until then the relaxation is one word wide — *alone* — and
 an inability to keep this way back is an amendment under article 16, never an
 indefinite waiver.
+
+## 6 — Release 0.4.0 opens contract generation 2 without a request for comments
+
+**Opened.** 2026-12-16.
+
+**Article relaxed.** Article 16: "Decisions that change a public contract, a
+plugin interface or a constitutional article go through a request for comments,
+open for comment for fourteen days, decided by lazy consensus among maintainers
+and, failing that, by the lead." `GOVERNANCE.md` states the path as an issue
+titled `RFC: …`, fourteen days open, lazy consensus, then the lead.
+
+**Named surface.** The Article 16 procedure for one change, and for nothing
+else: the opening of contract generation 2 by release 0.4.0. No request for
+comments was opened for it at all; this is not a shortened comment period. No
+other change, release or article is covered, and the exception is not a
+precedent.
+
+**Stated reason.** the security fixes that generation 2 carries were already
+public on `main`, and the published release 0.3.3 remained affected; holding the
+release back for the fourteen days of a request for comments would have left its
+users exposed for that time.
+
+**Compensating evidence.** The fixes were already public on `main` before the
+release, so the release adds no disclosure. Each block of the release was
+reviewed adversarially by a separate reviewer before it was merged, and the
+generation-2 block was reviewed again, on a different model, until it was
+accepted; no human or organisationally independent review is claimed. The
+tag is cut only on a commit whose whole gate is green on the default branch,
+as `docs/publication-checklist.md` requires: the whole suite, the format and
+lint checks, and `build_contract.py --check`, which holds the generated
+artefacts to their sources. Generation 1 is kept byte for byte as
+release 0.3.3 published it and is served beside generation 2 until its
+deprecation window ends, so no client is cut off by this exception
+(`CHANGELOG.md`, release 0.4.0).
+
+**Restoration condition.** A request for comments titled
+`RFC: contract generation 2` is opened on the project's issue tracker when 0.4.0
+is published, and held open for fourteen days. At their end the lead decides as
+article 16 says. A change the request leads to goes into a later generation, and
+never into generation 2 as published. Comments on generation 2 are welcome
+there. The entry is closed here, by the mechanism
+the introduction of this register describes, when that request closes. If no
+such request is opened, the exception has no way back and is an amendment under
+article 16, never an indefinite waiver.
