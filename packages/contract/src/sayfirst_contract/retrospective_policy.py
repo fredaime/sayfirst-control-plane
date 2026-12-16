@@ -199,7 +199,7 @@ def _parse(policy: bytes) -> tuple[_Rule, ...]:
     try:
         document = bounded_toml.loads(policy.decode("utf-8"))
     except (ValueError, RecursionError) as error:
-        # A bad encoding, a TOML syntax error, a key past the bound, and what
+        # A bad encoding, a TOML syntax error, keys past the bounds, and what
         # the reader raises rather than reports (an integer past the digit
         # limit, nesting too deep): bytes that are no policy, never an
         # exception out of the verifier (article 2).

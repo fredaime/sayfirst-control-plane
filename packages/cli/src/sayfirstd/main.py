@@ -231,7 +231,7 @@ def main(
         # TOML, not the shape it has to have — is the caller's misuse, said once
         # with the reason and the file it was; a traceback is not how this
         # command reports a file it was handed. (A TOML decode error is a
-        # ValueError, and so is a key past the bound on its parts; nesting too
+        # ValueError, and so are keys past the daemon's bounds; nesting too
         # deep for the reader is a RecursionError.) Each file is read on its
         # own so the sentence names the one that failed.
         try:

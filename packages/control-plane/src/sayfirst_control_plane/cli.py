@@ -52,7 +52,7 @@ def load_settings(config: Path | None, *, platform: str) -> Settings:
         try:
             document = bounded_toml.loads(config.read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError) as error:
-            # Not UTF-8, not TOML, a key past the bound on its parts, or what
+            # Not UTF-8, not TOML, keys past the daemon's bounds, or what
             # the reader raises rather than reports (an integer past the digit
             # limit, nesting too deep): each is a file the daemon cannot read.
             raise StartRefused("configuration_unreadable", f"{config}: {error}") from error

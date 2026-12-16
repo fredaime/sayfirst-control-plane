@@ -17,7 +17,12 @@ from collections.abc import Callable
 
 import pytest
 from sayfirst_contract import bounded_toml
-from sayfirst_contract.bounded_toml import MAX_KEY_PARTS, KeyPartsExceeded
+from sayfirst_contract.bounded_toml import (
+    DOCUMENT_BUDGET,
+    MAX_KEY_PARTS,
+    DocumentCostExceeded,
+    KeyPartsExceeded,
+)
 
 
 def _never_read(_text: str) -> object:
@@ -206,3 +211,69 @@ def test_the_floor_is_named_only_below_it(
     version: tuple[int, int, int], floor: tuple[int, int, int] | None
 ) -> None:
     assert bounded_toml.upgrade_floor(version) == floor
+
+
+# The document budget. Each key, table and container a document defines costs
+# the reader memory it keeps until the end, and a key's prefixes are kept until
+# the next header: about 4 MB for one key of 1000 parts. The bound on a key's
+# parts holds each key to that; the budget holds the document.
+
+
+def _long_keys(count: int) -> str:
+    return "[t]\n" + "".join(f"b{index}" + ".a" * 999 + " = 1\n" for index in range(count))
+
+
+def test_four_keys_of_1000_parts_in_one_table_are_read() -> None:
+    document = _long_keys(4)
+    assert bounded_toml.loads(document) == tomllib.loads(document)
+
+
+def test_a_fifth_key_of_1000_parts_in_one_table_passes_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = _long_keys(5)
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(DocumentCostExceeded) as refused:
+        bounded_toml.loads(document)
+    assert isinstance(refused.value, tomllib.TOMLDecodeError)
+    assert not isinstance(refused.value, KeyPartsExceeded)
+    assert str(refused.value) == (
+        f"keys and tables past the budget of {DOCUMENT_BUDGET} bytes for one document (at line 6)"
+    )
+
+
+def test_the_budget_counts_tables_up_to_its_last_byte(monkeypatch: pytest.MonkeyPatch) -> None:
+    """20 000 one-part tables cost 1200 bytes each: exactly the budget, and one more passes it."""
+    at_budget = "".join(f"[a{index}]\n" for index in range(DOCUMENT_BUDGET // 1200))
+    bounded_toml.check_keys(at_budget)
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(DocumentCostExceeded):
+        bounded_toml.loads(at_budget + "[last]\n")
+
+
+def test_a_long_header_makes_every_key_under_it_dearer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under a header of h parts the reader keeps h + 1 references for a key of two."""
+    header = "[" + ".".join(["h"] * MAX_KEY_PARTS) + "]\n"
+    few = header + "".join(f"x{index}.y = 1\n" for index in range(1000))
+    assert bounded_toml.loads(few) == tomllib.loads(few)
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(DocumentCostExceeded):
+        bounded_toml.loads(header + "".join(f"x{index}.y = 1\n" for index in range(5000)))
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param("x = [" + "{}," * 300_000 + "]\n", id="inline_tables"),
+        pytest.param("x = [" + "[]," * 300_000 + "]\n", id="arrays"),
+        pytest.param(
+            "x = {" + ", ".join(f"k{i}.a.b = 1" for i in range(20_000)) + "}\n", id="keys"
+        ),
+    ],
+)
+def test_containers_and_inline_keys_count_against_the_budget(
+    monkeypatch: pytest.MonkeyPatch, document: str
+) -> None:
+    monkeypatch.setattr(tomllib, "loads", _never_read)
+    with pytest.raises(DocumentCostExceeded):
+        bounded_toml.loads(document)

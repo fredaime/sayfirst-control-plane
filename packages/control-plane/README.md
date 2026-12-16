@@ -555,9 +555,21 @@ header, or inside an inline table — and the file is `malformed`, on every
 interpreter. Dots inside strings, comments and values are not counted, so no
 file the reader accepts with keys of 1000 parts or fewer is refused. The scan
 costs one pass over the file and no memory beyond it (a 200 kB key of 100 001
-parts is refused in milliseconds). The same bound holds on the daemon's
-configuration file, on `sayfirstd plugins list --config`, and on the policy
-bytes an evidence export carries.
+parts is refused in milliseconds).
+
+A bound on each key does not bound the file: the reader keeps a key's
+prefixes until the next header and every table until the end, so keys of
+1000 parts filling the 1 048 576-byte size cap would still take about 2.3 GB.
+The same scan charges every header, key, inline table and array with an
+estimate, from above, of what the reader keeps for it, and a file whose
+estimate passes 24 MB is `malformed` too. Measured on Python 3.12 to 3.14
+under an address-space cap, the dearest files the size cap admits peak at
+about 45 MB and are scanned and read in 1 to 2 s. No realistic policy comes
+near it: the keys of a valid policy have one or two parts, and the densest
+valid policy the size cap admits (12 766 rules) is charged about 17 MB and
+peaks at 13.5 MB. Both bounds hold on the daemon's configuration file (where
+a file past them is `configuration_unreadable`), on `sayfirstd plugins list
+--config`, and on the policy bytes an evidence export carries.
 
 The reader limits a key's parts itself only from Python 3.12.14, 3.13.14 and
 3.14.6 (gh-149231); an earlier patch release of those series, 3.14.4 for one,

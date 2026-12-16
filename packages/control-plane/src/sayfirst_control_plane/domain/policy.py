@@ -296,8 +296,10 @@ def parse_policy(raw: bytes, *, max_lifetime_seconds: int = 3600) -> Policy | Po
         # more than 1000 parts is refused before the reader sees the text, by
         # this code's own bound (`bounded_toml`), on every interpreter: one
         # whose `tomllib` predates gh-149231 (3.12.14, 3.13.14, 3.14.6) would
-        # otherwise parse it at about 4 * n**2 bytes for n parts. The daemon
-        # still names such an interpreter at start; upgrading it is
+        # otherwise parse it at about 4 * n**2 bytes for n parts. So is a file
+        # whose keys, tables and containers pass the document budget (24 MB of
+        # what the reader would keep), which no valid policy approaches. The
+        # daemon still names an old interpreter at start; upgrading it is
         # recommended. Each is a file that is no policy.
         return PolicyInvalid("malformed", f"{type(exc).__name__}: {exc}")
     try:
