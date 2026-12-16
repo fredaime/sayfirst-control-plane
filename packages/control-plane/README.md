@@ -528,8 +528,8 @@ next asks. A connection holding no grant is watched by nothing and learns at
 its next request; no timer scans for one. A load failure — the file absent,
 unreadable, not a regular file (a FIFO or a device is refused without waiting
 on it), not TOML, a TOML document the reader raises on (an integer past 4300
-digits, nesting too deep, a key of more than 1000 parts on an interpreter
-whose `tomllib` limits one, as noted below), refused by the
+digits, nesting too deep), a key of more than 1000 parts (refused by the
+daemon's own bound, as noted below), refused by the
 loader, or any exception the store raises — is a retryable problem
 (`policy_unavailable`) for every decision asked while it lasts, and it leaves
 no version current: every live grant is ended on its own connection by the
@@ -548,15 +548,61 @@ memory and optional SQLite views are rebuildable projections: either can be
 cleared and rebuilt entirely from a successful file load, and neither is an
 observation or a decision authority.
 
-The limit on a key's parts comes from the interpreter's `tomllib`, not from
-this code (gh-149231). It arrived in Python 3.12.14, 3.13.14 and 3.14.6; an
-earlier patch release of those series, 3.14.4 for one, does not have it. Such
-an interpreter does not refuse a long key: it parses it at a cost of about
-4 * n**2 bytes for n parts, so a key of 20 001 parts needs over 1 GB. The file
-is then refused as `invalid` (or `format_unsupported`, when the key starts with
-`format.`), or memory runs out and the service answers `unreadable`. The policy
-file is administrator-controlled and the failure closes, but run the daemon on
-an interpreter that has the limit.
+The limit on a key's parts is the daemon's own (`sayfirst_contract.bounded_toml`):
+before `tomllib` reads the policy file, a linear scan refuses any dotted key of
+more than 1000 parts — at the start of a line, in a `[table]` or `[[array]]`
+header, or inside an inline table — and the file is `malformed`, on every
+interpreter. Dots inside strings, comments and values are not counted, so
+this bound refuses no file the reader accepts with keys of 1000 parts or
+fewer. The scan costs one pass over the file, up to about 0.5 s per MB, and no
+memory beyond it (a 200 kB key of 100 001 parts is refused in milliseconds).
+
+A bound on each key does not bound the file: the reader keeps a key's
+prefixes until the next header and every table until the end, so keys of
+1000 parts filling the 1 048 576-byte size cap would still take about 2.3 GB.
+The same scan charges every header, line key, long inline key, inline table
+and array with an estimate of what the reader keeps for it, and a file whose
+estimate passes 24 MB is `malformed` too.
+
+What the budget does not charge (short inline keys, one-part keys, values)
+still costs memory. Measured on Python 3.12 to 3.14 under an address-space
+cap, one read of the dearest 1 048 576-byte files found that pass both
+bounds takes about 260 MB of resident memory in the daemon (two-part keys
+with array values in one inline table), 160 MB (one number of a million
+digits) or 150 MB (one-part keys with array values). That figure is per
+read, and it is not the daemon's bound. While a policy file fails to load,
+every decision asked reads it again, each on its own connection's thread and
+with no lock around the read, so asks that arrive together multiply the
+cost: on 3.14.4, 4 at once took the daemon to 634 MB and 8 to 1.1 GB, and 16
+under a 2 GB address-space cap ran out of memory — the daemon survived and
+answered `policy_unavailable`, failing closed, but it is not bounded by one
+read. The per-key and document limits stop the growth of each read (2.3 GB
+to 40 GB without them); serialising the reload, so that one read is the
+bound, is planned for a later release. The policy file is
+administrator-controlled: writing such a file takes the rights that already
+decide every answer.
+
+The estimate is from above, so some valid TOML is refused: about 19 900
+tables, `[[...]]` rows, two-part keys at the start of a line or floats alone
+on their lines in a multi-line array, about 20 000 array rows that start a
+line, about 60 000 inline tables, and fewer one-part keys under a header of
+many parts. No valid policy comes near it: the keys of a valid policy have one
+or two parts. The policy the budget charges most among those the size cap
+admits, 12 961 rules written as `[[rule]]` tables without blanks, is charged
+about 17 MB and grows the daemon by about 14 MB; written as inline rows, more
+rules fit (14 187) and are charged less (7.1 MB). Both bounds hold on the
+daemon's configuration file (where a file past them is
+`configuration_unreadable`), on `sayfirstd plugins list --config`, and on the
+policy bytes an evidence export carries.
+
+The reader limits a key's parts itself only from Python 3.12.14, 3.13.14 and
+3.14.6 (gh-149231); an earlier patch release of those series, 3.14.4 for one,
+would parse a long key at a cost of about 4 * n**2 bytes for n parts (1.6 GB
+for 20 001 parts). The daemon's bound makes that unreachable, and a daemon
+started on such an interpreter says so on its start log, after the line that
+says it is serving (`python: Python 3.14.4 is older than 3.14.6, ...`). It still
+starts. Upgrading Python is recommended all the same: the bound covers this one
+cost, not the other fixes of those releases.
 
 Only `allow` is cached. Its grant carries the decision, policy version,
 lifetime, heartbeat interval, and exact scope/capability/principal/arguments-digest

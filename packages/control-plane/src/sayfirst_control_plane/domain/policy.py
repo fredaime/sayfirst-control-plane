@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import hashlib
 import re
-import tomllib
 import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
+from sayfirst_contract import bounded_toml
 from sayfirst_contract.decisions import DecisionAsk, Outcome, Reason
 from sayfirst_contract.generation import CONTRACT_GENERATION, SUPPORTED_GENERATIONS
 
@@ -288,17 +288,19 @@ def _review_deadline(raw: object, outcome: Outcome, *, prefix: str) -> int | Non
 def parse_policy(raw: bytes, *, max_lifetime_seconds: int = 3600) -> Policy | PolicyInvalid:
     """Parse format 1 without raising for an administrator-controlled bad file."""
     try:
-        document = tomllib.loads(raw.decode("utf-8"))
+        document = bounded_toml.loads(raw.decode("utf-8"))
     except (ValueError, RecursionError) as exc:
         # `ValueError` covers a bad encoding and a TOML syntax error, and also
         # what the reader raises rather than reports: an integer past the
-        # interpreter's digit limit. `RecursionError` is deep nesting and, on an
-        # interpreter whose `tomllib` limits it (gh-149231, from 3.12.14,
-        # 3.13.14 and 3.14.6), a key of more than 1000 parts. An older
-        # interpreter does not refuse such a key: it parses it, at about
-        # 4 * n**2 bytes for n parts, and the file is then refused as `invalid`
-        # (or `format_unsupported`), or memory runs out. Each is a file that is
-        # no policy.
+        # interpreter's digit limit. `RecursionError` is deep nesting. A key of
+        # more than 1000 parts is refused before the reader sees the text, by
+        # this code's own bound (`bounded_toml`), on every interpreter: one
+        # whose `tomllib` predates gh-149231 (3.12.14, 3.13.14, 3.14.6) would
+        # otherwise parse it at about 4 * n**2 bytes for n parts. So is a file
+        # whose keys, tables and containers pass the document budget (24 MB of
+        # what the reader would keep), which no valid policy approaches. The
+        # daemon still names an old interpreter at start; upgrading it is
+        # recommended. Each is a file that is no policy.
         return PolicyInvalid("malformed", f"{type(exc).__name__}: {exc}")
     try:
         _only(document, _ROOT_MEMBERS, member="policy")

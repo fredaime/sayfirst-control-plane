@@ -243,18 +243,18 @@ def test_a_file_the_toml_reader_raises_on_is_a_malformed_policy(tmp_path, tail: 
     # excused case is a key of 1001 parts on an interpreter older than the first
     # patch release of its series to limit key parts (gh-149231); at or above
     # that floor the reader must refuse it, whatever else the process has done.
-    try:
-        tomllib.loads((b"format = 1\n" + tail + b"\n").decode("utf-8"))
-    except (ValueError, RecursionError):
-        pass
-    else:
-        floor = _KEY_PART_LIMIT_FLOOR.get(sys.version_info[:2])
-        if tail.startswith(b"x.x") and floor is not None and sys.version_info[:3] < floor:
-            pytest.skip(
-                f"tomllib of {sys.version.split()[0]} has no key-part limit "
-                f"(gh-149231, from {'.'.join(map(str, floor))}); it parses a 1001-part key"
-            )
-        pytest.fail("the TOML reader accepted an input the case presumes it raises on")
+    # Below it the premise does not hold, and the store must still answer
+    # `malformed`: the daemon's own bound refuses the key before the reader
+    # (`test_policy_key_parts.py` holds that bound on its own).
+    floor = _KEY_PART_LIMIT_FLOOR.get(sys.version_info[:2])
+    reader_unlimited = floor is not None and sys.version_info[:3] < floor
+    if not (tail.startswith(b"x.x") and reader_unlimited):
+        try:
+            tomllib.loads((b"format = 1\n" + tail + b"\n").decode("utf-8"))
+        except (ValueError, RecursionError):
+            pass
+        else:
+            pytest.fail("the TOML reader accepted an input the case presumes it raises on")
     path = tmp_path / "policy.toml"
     path.write_bytes(b"format = 1\n" + tail + b"\n")
     unavailable = _store(path).load()

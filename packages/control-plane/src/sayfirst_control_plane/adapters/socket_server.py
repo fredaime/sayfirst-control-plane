@@ -20,6 +20,7 @@ import logging
 import os
 import socket
 import stat as stat_module
+import sys
 import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,7 @@ from socketserver import ThreadingMixIn, UnixStreamServer
 from typing import Any, Final
 from weakref import WeakKeyDictionary
 
+from sayfirst_contract.bounded_toml import upgrade_floor
 from sayfirst_contract.transport.peer import (
     PeerCredential,
     PeerCredentialUnavailable,
@@ -142,6 +144,33 @@ def account_kind_notes(
         where = f"uid {uid}" if uid is not None else "absent from the directory at start"
         notes.append(f"identity.accounts.{name}: kind {account_kinds[name]!r}, {where}")
     return notes
+
+
+def running_python() -> tuple[int, int, int]:
+    """The release of the interpreter running this daemon."""
+    return (sys.version_info[0], sys.version_info[1], sys.version_info[2])
+
+
+def interpreter_notes(version: tuple[int, int, int]) -> list[str]:
+    """One line when the interpreter predates its series' key-part limit, else none.
+
+    `tomllib` refuses a dotted key of more than 1000 parts from 3.12.14,
+    3.13.14 and 3.14.6 (gh-149231). The daemon holds that bound itself on
+    every TOML file it reads, so an older release is no reason to refuse to
+    start; it is still one the operator should hear of at start, because the
+    reader is the interpreter's and its other fixes are not the daemon's to
+    make.
+    """
+    floor = upgrade_floor(version)
+    if floor is None:
+        return []
+    running = ".".join(map(str, version))
+    wanted = ".".join(map(str, floor))
+    return [
+        f"python: Python {running} is older than {wanted}, the first {version[0]}.{version[1]} "
+        "release whose tomllib limits a key's parts (gh-149231); the daemon bounds keys "
+        f"itself, but upgrade Python to {wanted} or later"
+    ]
 
 
 def has_access_acl(path: Path, platform: str) -> bool | None:
@@ -466,9 +495,10 @@ class Daemon:
     def start(self) -> None:
         """Everything that must be true before the daemon listens."""
         self._resolve_principal()
-        self.start_notes = account_kind_notes(
-            self.settings.account_kinds, lookup=self._look_up_account
-        )
+        self.start_notes = [
+            *interpreter_notes(running_python()),
+            *account_kind_notes(self.settings.account_kinds, lookup=self._look_up_account),
+        ]
         path = Path(self.settings.socket_path)
         parent = path.parent
         if self.settings.mode == PER_USER:

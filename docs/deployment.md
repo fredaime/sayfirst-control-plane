@@ -763,6 +763,12 @@ one absent from the directory then is written to the start log — after the
 line that says the daemon is serving — and refuses nothing, because a name
 the host does not have yet decides nothing either.
 
+A daemon running on a Python release older than the first of its series whose
+`tomllib` limits a key's parts (3.12.14, 3.13.14 and 3.14.6, gh-149231) writes
+one `python:` line to the same start log, naming the running release and the
+one to upgrade to, and starts: it refuses a key of more than 1000 parts itself,
+on every interpreter. Upgrading Python is still recommended.
+
 A system daemon binds as root, sets the socket's owner and group, drops to
 `run_as` with the irreversible calls, composes the policy authority and the
 evidence store as that account, and only then listens — so the credential a

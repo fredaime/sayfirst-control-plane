@@ -13,9 +13,10 @@ import logging
 import os
 import signal
 import sys
-import tomllib
 from collections.abc import Sequence
 from pathlib import Path
+
+from sayfirst_contract import bounded_toml
 
 from .adapters.socket_server import Daemon, assemble
 from .settings import EX_CONFIG, Settings, StartRefused, read_settings
@@ -49,10 +50,11 @@ def load_settings(config: Path | None, *, platform: str) -> Settings:
     document = {}
     if config is not None:
         try:
-            document = tomllib.loads(config.read_text(encoding="utf-8"))
-        except OSError as error:
-            raise StartRefused("configuration_unreadable", f"{config}: {error}") from error
-        except tomllib.TOMLDecodeError as error:
+            document = bounded_toml.loads(config.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError) as error:
+            # Not UTF-8, not TOML, keys past the daemon's bounds, or what
+            # the reader raises rather than reports (an integer past the digit
+            # limit, nesting too deep): each is a file the daemon cannot read.
             raise StartRefused("configuration_unreadable", f"{config}: {error}") from error
     return read_settings(
         document,

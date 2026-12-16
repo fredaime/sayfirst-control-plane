@@ -21,11 +21,12 @@ changes meaning.
 from __future__ import annotations
 
 import re
-import tomllib
 import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
+
+from . import bounded_toml
 
 RECIPE: Final = "sayfirst/policy-evaluation/v1"
 """The stable identifier of the semantics below; a decision records the one it was taken under."""
@@ -196,8 +197,12 @@ def _rule(raw: object, index: int) -> _Rule:
 
 def _parse(policy: bytes) -> tuple[_Rule, ...]:
     try:
-        document = tomllib.loads(policy.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        document = bounded_toml.loads(policy.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        # A bad encoding, a TOML syntax error, keys past the bounds, and what
+        # the reader raises rather than reports (an integer past the digit
+        # limit, nesting too deep): bytes that are no policy, never an
+        # exception out of the verifier (article 2).
         raise _Invalid(str(error)) from error
     _only(document, _ROOT_MEMBERS, member="policy")
     format_value = document.get("format")
