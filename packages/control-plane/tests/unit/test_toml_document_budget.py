@@ -200,11 +200,11 @@ def _run_capped(probe: str, *, cap: int, stdin: str = "") -> dict[str, object]:
 
 
 #: The dearest documents found under the size cap that pass both bounds: what
-#: the budget does not charge. Each keeps the reader at a few hundred MB, which
-#: is the bound the README states.
+#: the budget does not charge. Each keeps one read at a few hundred MB, which
+#: is the per-read bound the README states.
 UNCHARGED = {
     # Two-part keys with array values in one inline table: a table and two
-    # nodes of the reader's bookkeeping each, about 213 MB traced, 245 MB of
+    # nodes of the reader's bookkeeping each, about 213 MB traced, 260 MB of
     # process memory.
     "inline_two_part_keys_with_arrays": (
         "x={" + ",".join(f"{n}.b=[]" for n in itertools.islice(NAMES, 116_000)) + "}\n"
@@ -234,6 +234,6 @@ def test_what_the_budget_does_not_charge_stays_within_the_stated_bound(name: str
     )
     measured = _run_capped(probe, cap=1_500_000_000, stdin=document)
     print(name, json.dumps(measured))  # shown with -rP
-    # The whole child's peak resident memory, measured at about 245 MB for the
-    # dearest; the margin absorbs allocator differences between releases.
+    # The whole child's peak resident memory, measured at about 240 to 260 MB
+    # for the dearest; the margin absorbs allocator differences between releases.
     assert measured["after"] < 450_000_000, measured

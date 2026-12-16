@@ -566,23 +566,34 @@ estimate passes 24 MB is `malformed` too.
 
 What the budget does not charge (short inline keys, one-part keys, values)
 still costs memory. Measured on Python 3.12 to 3.14 under an address-space
-cap, the dearest 1 048 576-byte files found that pass both bounds take the
-daemon to about 245 MB of process memory (two-part keys with array values in
-one inline table), 160 MB (one number of a million digits) and 150 MB
-(one-part keys with array values). That is the bound: a few hundred MB for a
-file under the size cap, where the per-key and document limits stop the
-growth past it (2.3 GB to 40 GB without them).
+cap, one read of the dearest 1 048 576-byte files found that pass both
+bounds takes about 260 MB of resident memory in the daemon (two-part keys
+with array values in one inline table), 160 MB (one number of a million
+digits) or 150 MB (one-part keys with array values). That figure is per
+read, and it is not the daemon's bound. While a policy file fails to load,
+every decision asked reads it again, each on its own connection's thread and
+with no lock around the read, so asks that arrive together multiply the
+cost: on 3.14.4, 4 at once took the daemon to 634 MB and 8 to 1.1 GB, and 16
+under a 2 GB address-space cap ran out of memory — the daemon survived and
+answered `policy_unavailable`, failing closed, but it is not bounded by one
+read. The per-key and document limits stop the growth of each read (2.3 GB
+to 40 GB without them); serialising the reload, so that one read is the
+bound, is planned for a later release. The policy file is
+administrator-controlled: writing such a file takes the rights that already
+decide every answer.
 
 The estimate is from above, so some valid TOML is refused: about 19 900
-tables, `[[...]]` rows, two-part keys at the start of a line or values alone
+tables, `[[...]]` rows, two-part keys at the start of a line or floats alone
 on their lines in a multi-line array, about 20 000 array rows that start a
 line, about 60 000 inline tables, and fewer one-part keys under a header of
 many parts. No valid policy comes near it: the keys of a valid policy have one
-or two parts, and the densest valid policy the size cap admits (12 961 rules,
-written without blanks) is charged about 17 MB and grows the daemon by about
-14 MB. Both bounds hold on the daemon's configuration file (where a file past
-them is `configuration_unreadable`), on `sayfirstd plugins list --config`, and
-on the policy bytes an evidence export carries.
+or two parts. The policy the budget charges most among those the size cap
+admits, 12 961 rules written as `[[rule]]` tables without blanks, is charged
+about 17 MB and grows the daemon by about 14 MB; written as inline rows, more
+rules fit (14 187) and are charged less (7.1 MB). Both bounds hold on the
+daemon's configuration file (where a file past them is
+`configuration_unreadable`), on `sayfirstd plugins list --config`, and on the
+policy bytes an evidence export carries.
 
 The reader limits a key's parts itself only from Python 3.12.14, 3.13.14 and
 3.14.6 (gh-149231); an earlier patch release of those series, 3.14.4 for one,

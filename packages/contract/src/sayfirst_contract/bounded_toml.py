@@ -36,24 +36,28 @@ The scan takes up to about 0.5 s per MB.
 The budget does not charge everything the reader spends. Short inline keys,
 one-part keys and values cost nothing against it, and the reader still spends
 memory on them. Measured on 3.12 to 3.14 in processes capped by `RLIMIT_AS`,
-the dearest 1 048 576-byte documents found that pass both bounds peak at about
-245 MB of process memory (two-part keys with array values in one inline
-table; about 213 MB allocated by the reader), about 160 MB (a single number
-of a million digits, from the reader's pattern match) and about 150 MB
-(one-part keys with array values); a document at the budget made of what it
-does charge peaks at about 45 MB. That is the bound this module gives: a few
-hundred MB for a file under the size cap, not the 2.3 GB to 40 GB it stops.
+one read of the dearest 1 048 576-byte documents found that pass both bounds
+peaks at about 260 MB of resident memory (two-part keys with array values in
+one inline table; about 213 MB allocated by the reader), about 160 MB (a
+single number of a million digits, from the reader's pattern match) or about
+150 MB (one-part keys with array values); a document at the budget made of
+what it does charge peaks at about 45 MB. That is the bound this module
+gives, per read: a few hundred MB for a file under the size cap, not the
+2.3 GB to 40 GB it stops. A caller that reads several such files at once
+pays for each; the daemon, which re-reads a policy that fails to load on
+every decision with no lock around the read, is one such caller.
 
 The estimate is from above for keys and tables, so a document can be refused
 that the reader would read: about 19 900 tables or `[[...]]` rows, two-part
-keys at the start of a line, or values alone on their lines in a multi-line
+keys at the start of a line, or floats alone on their lines in a multi-line
 array (each read as a key of two parts); about 20 000 rows of an array at the
 start of their lines (each read as a header); about 60 000 inline tables; and,
 under a header of h parts, about 24 MB / (8 * h) one-part keys. No valid
-policy comes near it: the keys of a valid policy have one or two parts, and
-the densest valid policy the size cap admits (12 961 rules, written without
-blanks) is charged about 17 MB and peaks at about 14 MB of process memory
-growth. A daemon or plugin configuration is a handful of tables.
+policy comes near it: the keys of a valid policy have one or two parts. The
+valid policy the budget charges most among those the size cap admits, 12 961
+rules written as `[[rule]]` tables without blanks, is charged about 17 MB and
+peaks at about 14 MB of process memory growth; as inline rows 14 187 rules
+fit, charged 7.1 MB. A daemon or plugin configuration is a handful of tables.
 """
 
 from __future__ import annotations
