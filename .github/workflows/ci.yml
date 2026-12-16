@@ -141,6 +141,11 @@ jobs:
         python: ["3.12", "3.13", "3.14"]
     env:
       UV_PYTHON: ${{ matrix.python }}
+      # The runner's own /usr/bin/python3.14 was 3.14.4, which predates the
+      # key-part limit of tomllib (gh-149231): the suite ran on an interpreter
+      # that does not refuse a 1001-part key. A uv-managed interpreter is the
+      # current patch release of the series.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

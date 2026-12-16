@@ -292,8 +292,13 @@ def parse_policy(raw: bytes, *, max_lifetime_seconds: int = 3600) -> Policy | Po
     except (ValueError, RecursionError) as exc:
         # `ValueError` covers a bad encoding and a TOML syntax error, and also
         # what the reader raises rather than reports: an integer past the
-        # interpreter's digit limit. `RecursionError` is deep nesting and a
-        # key of more than 1000 parts. Each is a file that is no policy.
+        # interpreter's digit limit. `RecursionError` is deep nesting and, on an
+        # interpreter whose `tomllib` limits it (gh-149231, from 3.12.14,
+        # 3.13.14 and 3.14.6), a key of more than 1000 parts. An older
+        # interpreter does not refuse such a key: it parses it, at about
+        # 4 * n**2 bytes for n parts, and the file is then refused as `invalid`
+        # (or `format_unsupported`), or memory runs out. Each is a file that is
+        # no policy.
         return PolicyInvalid("malformed", f"{type(exc).__name__}: {exc}")
     try:
         _only(document, _ROOT_MEMBERS, member="policy")
