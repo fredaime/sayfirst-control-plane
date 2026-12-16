@@ -144,4 +144,4 @@ jobs:
       # own version is decided on the day is one whose green says nothing about
       # the next run. A branch ref is whatever it points at when the tag is
       # cut, which is not a thing a release can be repeated from.
-      - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
