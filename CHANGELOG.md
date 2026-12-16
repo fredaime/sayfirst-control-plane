@@ -145,6 +145,9 @@ it. Upgrade the daemon first: it serves generations 2 and
   ask included, and a generation of thousands of digits is named in a
   bounded message. A `SUDO_UID` that is not at most ten ASCII digits is no
   uid, instead of a traceback.
+- A connection the daemon answers before reading its body is now half-closed
+  and drained for at most 1 MB or 1 s before it is closed, so a client still
+  writing its request receives the answer.
 - The fake refuses as the daemon does a delegation `status` that is empty
   or not text, `correlation`, `delegation` and `reason` sent as `null`, and
   a read whose query names `contract_generation` twice, and reads a
