@@ -13,12 +13,21 @@ it. Upgrade the daemon first: it serves generations 2 and
 1, while a client of this release speaks generation 2 only and is answered
 `generation_unsupported` by a daemon of 0.3.3.
 
+- **Published without the fourteen-day request for comments.** On 2026-12-16
+  the lead decided to publish this release, which introduces contract
+  generation 2, without first holding the fourteen days of comment that
+  article 16 asks for a change to a public contract: the security fixes were
+  already public on `main` and the published 0.3.3 remained affected. The
+  decision is recorded in [`GOVERNANCE.md`](GOVERNANCE.md). It applies to this
+  release only, is not a precedent and does not amend the constitution.
+  Comments on generation 2 remain welcome and can lead to changes in a later
+  generation.
 - **Generation 2 is current, and generation 1 is deprecated in this release**
-  (since 2026-12-09, the date this tree was prepared: `deprecated_since` in
-  `generation.json` is to be moved to the publication date of 0.4.0 before
-  it is released, so that the six months do not start before the release).
+  (since 2026-12-16, the publication date of 0.4.0: `deprecated_since` in
+  `generation.json`, so that the six months do not start before the release).
   The daemon keeps serving generation 1 until a release
-  that is at least 0.6.0 and is built at least six months after that date; an
+  that is at least 0.6.0 and is built at least six months after that date, so
+  not before 2027-06-16; an
   installed daemon never withdraws it by itself. The tree generation 1 was
   published as in 0.3.3 is kept byte for byte under
   `_contracts/generations/1/` of `sayfirst-contract`, with its own

@@ -43,6 +43,26 @@ licence of contributed code and seeks none (constitution, articles 15 and 16).
 Amendments to the constitution follow the same path with the lead's approval
 required, and are recorded in the changelog with their rationale.
 
+## Recorded decisions
+
+Decisions that depart from the procedure above are recorded here, dated, with
+their reason and their scope.
+
+### 2026-12-16 — Release 0.4.0 published without the fourteen days of comment
+
+On 2026-12-16 the lead decided to publish release 0.4.0, which introduces
+contract generation 2, without first holding the fourteen days open for
+comment that article 16 requires for a change to a public contract.
+
+- **Reason.** The security fixes it carries were already public on `main`, and
+  the published release 0.3.3 remained affected. Holding them back for
+  fourteen days would have left its users exposed for that time.
+- **Scope.** This release only. It is not a precedent, and it does not amend
+  the constitution.
+- **Comments.** Comments on generation 2 remain welcome through the usual
+  channel (an issue titled `RFC: …`) and can lead to changes in a later
+  generation.
+
 ## Security disclosure
 
 Report a vulnerability privately (see [`SECURITY.md`](SECURITY.md)); never in a

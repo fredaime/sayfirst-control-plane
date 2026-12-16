@@ -38,6 +38,11 @@ jobs:
   build:
     name: build and check every distribution
     runs-on: ubuntu-latest
+    env:
+      # The runner's own /usr/bin/python3.14 was 3.14.4, which predates the
+      # key-part limit of tomllib (gh-149231). A uv-managed interpreter is the
+      # current patch release of the series, as in the `gate` job.
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       # First of all, and before anything is checked out or installed: the
       # button cannot publish. The publish job below admits a tag push only,

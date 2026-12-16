@@ -140,8 +140,9 @@ only visible ASCII in `correlation`. That protects clients that speak
 generation 2, and no more:
 
 - Generation 1 is served beside it until its deprecation window ends (a
-  release at least 0.6.0, built at least six months after 2026-12-09, a date
-  that is moved to the publication date of 0.4.0 before it is released). A
+  release at least 0.6.0, built at least six months after 2026-12-16, the
+  publication date of 0.4.0 and so the day the deprecation begins: not before
+  2027-06-16). A
   request that declares generation 1 is accepted with these characters and
   recorded, so for a client that chooses generation 1 the daemon does not
   refuse them.
