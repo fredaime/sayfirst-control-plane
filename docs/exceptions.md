@@ -215,3 +215,44 @@ run against the published suite through that seam like any other, the fixture in
 in the same change. Until then the relaxation is one word wide — *alone* — and
 an inability to keep this way back is an amendment under article 16, never an
 indefinite waiver.
+
+## 6 — Release 0.4.0 opens contract generation 2 without a request for comments
+
+**Opened.** 2026-12-16.
+
+**Article relaxed.** Article 16: "Decisions that change a public contract, a
+plugin interface or a constitutional article go through a request for comments,
+open for comment for fourteen days, decided by lazy consensus among maintainers
+and, failing that, by the lead." `GOVERNANCE.md` states the path as an issue
+titled `RFC: …`, fourteen days open, lazy consensus, then the lead.
+
+**Named surface.** The Article 16 procedure for one change, and for nothing
+else: the opening of contract generation 2 by release 0.4.0. No request for
+comments was opened for it at all; this is not a shortened comment period. No
+other change, release or article is covered, and the exception is not a
+precedent.
+
+**Stated reason.** the security fixes that generation 2 carries were already
+public on `main`, and the published release 0.3.3 remained affected; holding the
+release back for the fourteen days of a request for comments would have left its
+users exposed for that time.
+
+**Compensating evidence.** The fixes were already public on `main` before the
+release, so the release adds no disclosure. Each block of the release was
+reviewed adversarially and independently of its author before it was accepted.
+The gates of the repository ran on the release tree: the whole suite, the
+format and lint checks, and `build_contract.py --check`, which holds the
+generated artefacts to their sources. Generation 1 is kept byte for byte as
+release 0.3.3 published it and is served beside generation 2 until its
+deprecation window ends, so no client is cut off by this exception
+(`CHANGELOG.md`, release 0.4.0).
+
+**Restoration condition.** A request for comments titled
+`RFC: contract generation 2` is opened on the project's issue tracker when 0.4.0
+is published, and held open for fourteen days. At their end the lead decides as
+article 16 says. A change the request leads to goes into a later generation, and
+never into generation 2 as published. Comments on generation 2 are welcome
+there. The entry is closed here, by the mechanism
+the introduction of this register describes, when that request closes. If no
+such request is opened, the exception has no way back and is an amendment under
+article 16, never an indefinite waiver.

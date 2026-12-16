@@ -102,14 +102,14 @@ conservative one. [`SECURITY.md`](SECURITY.md) states all three.
 ## Install
 
 ```console
-$ uvx --from sayfirst-cli==0.3.3 sayfirst --help
+$ uvx --from sayfirst-cli==0.4.0 sayfirst --help
 usage: sayfirst [-h]
                 {ask,trace,explain,evidence,approvals,instrument,packs} ...
 …
 ```
 
-Seven verbs; `uv tool install sayfirst-cli==0.3.3` keeps them on your path.
-Every distribution is on the index at 0.3.3: the client `sayfirst-cli`, and
+Seven verbs; `uv tool install sayfirst-cli==0.4.0` keeps them on your path.
+Every distribution is on the index at 0.4.0: the client `sayfirst-cli`, and
 from this repository the daemon (`sayfirst-control-plane`), its operator
 surface (`sayfirstd`), the contract (`sayfirst-contract`), the boundary
 (`sayfirst-boundary`), the contract's fake (`sayfirst-contract-stub`), the
@@ -118,6 +118,12 @@ two conformance kits (`sayfirst-conformance`, `sayfirst-testing`) and
 the daemon. A checkout
 of this repository runs them too:
 `uv sync --frozen --all-packages && uv run --frozen sayfirst-daemon --help`.
+
+**Upgrading from 0.3.x.** Upgrade the daemon first: 0.4.0 serves contract
+generations 2 and 1, while a client of 0.4.0 speaks generation 2 only and is
+answered `generation_unsupported` by a daemon of 0.3.3. Release 0.3.x receives
+no fixes; the security fixes of 0.4.0 are in 0.4.0 only
+([`CHANGELOG.md`](CHANGELOG.md), [`SECURITY.md`](SECURITY.md)).
 
 ## Try it in three commands
 
@@ -175,8 +181,8 @@ The client's
 walks the whole of it: an allow, a denial by changing one word of the policy, a
 suspension and the person who ends it, the check, and the chain read back. Every
 command on it was run, in that order, before it was written down. Those three
-commands are those of 0.3.3, and every distribution they install is on the
-index (the section above). A deployment of your own goes on using
+commands were run against 0.3.3, the release recorded above, and every
+distribution they install is on the index (the section above). A deployment of your own goes on using
 `sayfirst-daemon serve --config`
 under its own supervisor — [`docs/deployment.md`](docs/deployment.md).
 

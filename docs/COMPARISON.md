@@ -76,7 +76,7 @@ conformity ([`CONSTITUTION.md`](../CONSTITUTION.md), articles 2 and 11).
   ask only through the socket forwarded onto this host, where it arrives as an
   account of this host ([`docs/deployment.md`](deployment.md)); nothing here is
   a hosted service.
-- **Young and small.** Version 0.3.3, with one maintainer
+- **Young and small.** Version 0.4.0, with one maintainer
   ([`GOVERNANCE.md`](../GOVERNANCE.md)).
 
 ## Where it differs by design

@@ -13,15 +13,15 @@ it. Upgrade the daemon first: it serves generations 2 and
 1, while a client of this release speaks generation 2 only and is answered
 `generation_unsupported` by a daemon of 0.3.3.
 
-- **Published without the fourteen-day request for comments.** On 2026-12-16
-  the lead decided to publish this release, which introduces contract
-  generation 2, without first holding the fourteen days of comment that
-  article 16 asks for a change to a public contract: the security fixes were
-  already public on `main` and the published 0.3.3 remained affected. The
-  decision is recorded in [`GOVERNANCE.md`](GOVERNANCE.md). It applies to this
-  release only, is not a precedent and does not amend the constitution.
-  Comments on generation 2 remain welcome and can lead to changes in a later
-  generation.
+- **Published without a request for comments.** On 2026-12-16 the lead
+  decided to publish this release, which opens contract generation 2, without
+  the request for comments that article 16 requires for a change to a public
+  contract: none was opened beforehand, because the security fixes were already
+  public on `main` and the published 0.3.3 remained affected. This is entry 6
+  of [`docs/exceptions.md`](docs/exceptions.md), for this release only; it is
+  not a precedent and does not amend the constitution. A request for comments,
+  `RFC: contract generation 2`, is to be opened at publication and held open
+  fourteen days; a change it leads to goes into a later generation.
 - **Generation 2 is current, and generation 1 is deprecated in this release**
   (since 2026-12-16, the publication date of 0.4.0: `deprecated_since` in
   `generation.json`, so that the six months do not start before the release).
