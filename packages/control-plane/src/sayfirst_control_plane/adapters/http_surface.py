@@ -234,6 +234,19 @@ _MAX_BODY_BYTES: Final[int] = 65536
 hundred bytes; a peer that declares more is refused before a byte is read."""
 _FRAMING_BLOCK: Final[int] = 65536
 _HEX_DIGITS: Final[bytes] = b"0123456789abcdefABCDEF"
+_LINGER_BYTES: Final[int] = 1_000_000
+"""The most this daemon reads and discards of a request it answered unread.
+
+Fifteen times the longest body it reads, so a request at or a little past that
+bound — the one a client actually sends — is drained whole before the close,
+and a peer that keeps writing is cut off here rather than read on."""
+_LINGER_SECONDS: Final[float] = 1.0
+"""The longest it waits for that request's bytes, counted from its half-close.
+
+A total, never reset by what arrives, so a peer writing a byte at a time holds
+the connection no longer than one that writes nothing. A refused peer can
+already hold a connection for `resolution_timeout_seconds` by never asking,
+so this gives it nothing it did not have."""
 
 
 def _statuses_the_binding_publishes() -> dict[str, int]:
@@ -472,6 +485,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         (article 13). A refusal given before the request has declared one this
         server speaks is in the oldest generation served; the two reads that
         declare none answer in the generation this distribution pins."""
+        self._request_read_whole = False
+        """Whether the request being answered was read to its end, body included."""
         self.timeout = connection_timeout(
             None if identity is None else identity.status, server.daemon.settings
         )
@@ -501,6 +516,8 @@ class RequestHandler(BaseHTTPRequestHandler):
     def finish(self) -> None:
         try:
             super().finish()
+            if self.close_connection and self.answered and not self._request_read_whole:
+                self._drain_before_closing()
         finally:
             if self.grant_connection is not None:
                 # A connection that closes releases what it held: the grant it
@@ -511,6 +528,34 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.grant_connection.peer_closed()
             if self.identity is not None:
                 self.daemon.on_close(self.identity)
+
+    def _drain_before_closing(self) -> None:
+        """End a connection whose last request was answered unread, in stages.
+
+        A peer refused at admission, or for a body past the bound, is answered
+        on the strength of its request's head, and is then often still writing
+        the body. Closing at once failed that write with a broken pipe, and a
+        plain HTTP/1.1 client — the client of release 0.3.3 among them — stops
+        at the failed write and reports that no daemon answered, when one did
+        (article 2). So the write side is shut first, which hands the peer the
+        refusal and its end, and what the peer is still sending is read and
+        discarded until it closes, up to `_LINGER_BYTES` and `_LINGER_SECONDS`,
+        whichever comes first. Nothing read here is interpreted.
+        """
+        deadline = time.monotonic() + _LINGER_SECONDS
+        left = _LINGER_BYTES
+        discard = bytearray(_FRAMING_BLOCK)
+        with suppress(OSError):  # a timeout or a failed connection ends it alike
+            self.connection.shutdown(socket.SHUT_WR)
+            while left > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                self.connection.settimeout(remaining)
+                received = self.connection.recv_into(discard, min(left, len(discard)))
+                if not received:
+                    return
+                left -= received
 
     # -- writing --------------------------------------------------------------
 
@@ -559,6 +604,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self._refuse_framing(encoding)
         declared = self.headers.get("Content-Length")
         if declared is None:
+            self._request_read_whole = True
             return b""
         try:
             length = int(declared)
@@ -576,7 +622,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 f"{_MAX_BODY_BYTES} bytes this daemon reads",
             )
             return None
-        return self.rfile.read(length)
+        body = self.rfile.read(length)
+        self._request_read_whole = True
+        return body
 
     def _refuse_framing(self, encoding: str) -> None:
         """Refuse a framing this daemon does not read, and say which one it was.
@@ -594,6 +642,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             and self._skip_chunked()
         )
         self.close_connection = not framed
+        self._request_read_whole = framed
         self._send_problem(
             "request_malformed",
             "this daemon reads a body framed by Content-Length; "
@@ -1318,6 +1367,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         # So is whether an answer was begun: a connection that carried one
         # answer still owes the next request its own, a defect included.
         self.answered = False
+        # And whether it was read to its end: one answered before its body was
+        # read ends its connection in stages (`_drain_before_closing`).
+        self._request_read_whole = False
         try:
             super().handle_one_request()
         except OSError:
