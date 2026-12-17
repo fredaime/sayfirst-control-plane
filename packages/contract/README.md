@@ -1,6 +1,23 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # `sayfirst` contract
 
+**The contract of [SayFirst](https://github.com/fredaime/sayfirst-control-plane#readme): the schemas, the HTTP-over-Unix-socket
+binding, the golden scenarios, the offline evidence verifier and the clients
+that every other distribution of the project is built on.**
+
+- **What it is.** A library with no runtime dependencies, and no command of
+  its own. It is what a daemon, a client and a third-party checker agree on.
+- **Who installs it.** The author of a client or a server of the contract, or
+  someone who wants to check an evidence bundle offline with this distribution
+  alone and no daemon.
+- **Who should not.** Most people want `uv tool install sayfirst`, which brings
+  this distribution along at the right version, with the daemon and the client.
+- **Install.** `pip install sayfirst-contract==0.4.0`; the scriptable fake is
+  the `stub` extra, `pip install "sayfirst-contract[stub]==0.4.0"`. The replay
+  below is run by `sayfirst-conformance`, a distribution of its own
+  (`uv tool install sayfirst-conformance==0.4.0`). The project is described in
+  the [root README](https://github.com/fredaime/sayfirst-control-plane#readme).
+
 This distribution publishes generation 2 of the transport-neutral domain
 contract and its generated HTTP-over-Unix-socket binding, and keeps
 generation 1, deprecated, as the frozen tree it was published as

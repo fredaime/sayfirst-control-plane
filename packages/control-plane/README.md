@@ -20,9 +20,49 @@ removal of a chain's last entries is not detected. No cloud account, no token, n
 [`sayfirst-cli` on GitHub](https://github.com/fredaime/sayfirst-cli) ·
 [`sayfirst-cli` on PyPI](https://pypi.org/project/sayfirst-cli/)
 
-`uv tool install sayfirst` installs this daemon, its operator surface
-(`sayfirstd`) and the command line together; the
-[quickstart](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md) walks it from there.
+## Start here
+
+- **What it is.** The daemon of [SayFirst](https://github.com/fredaime/sayfirst-control-plane#readme),
+  and the host-scoped server core it is built from: the one process a governed
+  program asks before an effect. Its command is `sayfirst-daemon`.
+- **Who installs it.** Whoever runs the control plane on a host: you, to try it
+  on your own account, or an operator deploying it per-user or system-wide. A
+  developer who writes an adapter or a plugin for it builds on this package too.
+- **Who should not.** Most people want `uv tool install sayfirst`, which
+  installs this daemon, its operator surface (`sayfirstd`) and the command line
+  together, all at 0.4.0; the
+  [quickstart](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md)
+  walks it from there.
+- **Install this distribution alone.** `uv tool install sayfirst-control-plane==0.4.0`
+  installs the one command `sayfirst-daemon`, and no client to ask it with.
+  `pip install sayfirst-control-plane==0.4.0` does the same in an environment.
+- **Try it.** On Linux or macOS with Python 3.12 to 3.14, after
+  `uv tool install sayfirst`, one command starts a per-user daemon on a starter
+  policy and returns once it answers:
+
+  ```console
+  $ sayfirst-daemon up --quickstart
+  SayFirst Control Plane ready
+  mode: per_user
+  socket: /run/user/1000/sayfirst/daemon.sock
+  policy: ~/.sayfirst/quickstart/policy.toml
+  evidence: ~/.sayfirst/quickstart/evidence
+  integrity grade: observability (the caller can write the store; the chain detects accidental corruption only)
+  …
+  stop: sayfirst-daemon down
+  ```
+
+  `~` stands for your home directory: `up` prints every path absolute. The
+  [root README](https://github.com/fredaime/sayfirst-control-plane#readme)
+  shows the rest of the flow, and what this version does not protect against.
+
+The rest of this page is the reference for the people who deploy the daemon or
+write for it. The sections that follow are in this order: how the daemon is
+composed, the plugin interfaces and their window, approvals and bounded waiting,
+what bootstrap records, system mode, the status surface, writing a provider,
+evidence and the integrity grade, and policy authority and grants.
+
+## What is in the package
 
 This distribution is the host-scoped server core (article 6). It is a
 governance and observability layer, not a confinement mechanism: a program is

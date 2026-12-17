@@ -263,3 +263,9 @@ there. The entry is closed here, by the mechanism
 the introduction of this register describes, when that request closes. If no
 such request is opened, the exception has no way back and is an amendment under
 article 16, never an indefinite waiver.
+
+The request was opened on 2026-12-17, the day after the release, as issue 28 of
+the project's issue tracker,
+<https://github.com/fredaime/sayfirst-control-plane/issues/28>, and stays open
+until 2026-12-31, fourteen days. The entry is not closed: it closes when that
+request closes.

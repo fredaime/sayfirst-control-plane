@@ -16,8 +16,7 @@ from a policy file you can read.
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 [![Python versions](https://img.shields.io/pypi/pyversions/sayfirst-control-plane.svg)](https://pypi.org/project/sayfirst-control-plane/)
 <br/>
-[![Audited with Mythos 5.2 under Anthropic's Cyber Verification Program](https://img.shields.io/badge/audited%20with-Mythos%205.2%20%C2%B7%20Anthropic%20CVP-6f42c1.svg)](#security-audited-in-the-open)
-[![Advisories: 6 published](https://img.shields.io/badge/advisories-6%20published-2ea44f.svg)](#security-audited-in-the-open)
+[![Security audit of 0.3.3: 38 findings, 6 advisories](https://img.shields.io/badge/security%20audit-38%20findings%20%C2%B7%206%20advisories-2ea44f.svg)](#security-audited-in-the-open)
 
 [Quickstart](#quickstart) ·
 [How it works](#how-it-works) ·
@@ -88,7 +87,8 @@ You change no line of its code. The recording above shows it, and the client's
 [`QUICKSTART.md`](https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md)
 walks every step.
 
-**The policy is a file you edit.** This is the first rule the quickstart writes:
+**The policy is a file you edit.** This is the first rule the quickstart writes,
+for the account that ran it (`user:alice` here):
 
 ```toml
 [[rule]]
@@ -185,8 +185,8 @@ SayFirst was attacked on purpose. What the six advisories fixed is named here,
 and so are the three most serious limits that are not fixed.
 
 **In December 2026 the maintainer ran an adversarial security audit of release
-0.3.3 with Mythos 5.2, Anthropic's model, used with verified access under
-Anthropic's Cyber Verification Program (CVP).**
+0.3.3 with Claude Mythos 5.2, a model of Anthropic's, used under Anthropic's
+Cyber Verification Program (CVP).**
 
 | | |
 |---|---|
@@ -196,7 +196,7 @@ Anthropic's Cyber Verification Program (CVP).**
 | **Result** | 38 findings, 3 of them high. |
 
 **What was done with it.** Release 0.4.0 is the first round of fixes. Six
-advisories are published, each with a CVE requested:
+advisories are published:
 
 | Advisory | What was wrong in 0.3.3 |
 |---|---|
@@ -211,7 +211,8 @@ advisories are published, each with a CVE requested:
   written by AI agents under the maintainer's direction, and a separate AI
   reviewer read each batch adversarially and could refuse it. Several batches
   were refused more than once before they were accepted. Every arbitration was
-  the maintainer's decision, and each fix ships with its regression tests. [`CHANGELOG.md`](CHANGELOG.md) names every change.
+  the maintainer's decision, and each fix ships with its regression tests.
+  [`CHANGELOG.md`](CHANGELOG.md) names every change.
 - **The three high findings are not fixed yet, and they are not hidden.** They
   are limits of the design in this version: a governed program can approve its
   own suspension, a hostile program can forge the verdict of `instrument
@@ -424,16 +425,17 @@ no fixes; the security fixes of 0.4.0 are in 0.4.0 only
 ## Contributing
 
 Contributions are welcome. What this page says about the code is held by
-guards in this tree, and the whole gate is three commands:
+guards in this tree, and the whole gate is four commands:
 
 ```console
 $ uv run --frozen --all-packages pytest
 $ uv run ruff check .
 $ uv run ruff format --check .
+$ uv run --frozen --all-packages python packages/contract/scripts/build_contract.py --check
 ```
 
 `.github/workflows/ci.yml` runs that in four legs: the suite with the format
-pair, the identity guards on Linux and on macOS, system mode as root in a
+pair and the check that the generated artefacts match their sources, the identity guards on Linux and on macOS, system mode as root in a
 container, and the constitution's Guard column on its own — because the guard
 that keeps that column honest has to run on a day the workspace cannot be
 installed, which is the day it drifted. Repository-scope guards read the tree
@@ -451,8 +453,8 @@ ever offers a grade this version cannot obtain. Sign off every commit
 ## Status
 
 **0.4.0 is the current release**, and the first one after the security audit.
-0.2.0 was the first public release; [`CHANGELOG.md`](CHANGELOG.md) says what
-each one carries. This repository was born empty on 2026-09-01 under the Apache
+0.3.0 (2026-09-23) was the first release on the package index;
+[`CHANGELOG.md`](CHANGELOG.md) says what each one carries. This repository was born empty on 2026-09-01 under the Apache
 License 2.0. Its first content is its constitution —
 [`CONSTITUTION.md`](CONSTITUTION.md) — which binds everything that arrived
 after it, and every other open repository of the project, which adopts it by

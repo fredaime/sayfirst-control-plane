@@ -87,8 +87,9 @@ sayfirst from the index inside the container, so neither a checkout nor
 anything installed on the machine that renders reaches the recording.
 
 `render.sh` keeps a recording only when the run was the one the tape types: the
-text transcript vhs writes beside the video must show, in this order, the four
-distributions installed at 0.4.0 and the three commands they bring, the daemon
+text transcript vhs writes beside the video must show, in this order, the
+product, the client, the daemon and the operator surface among the
+distributions installed at 0.4.0, and the three commands they bring, the daemon
 ready at grade `observability`, the
 allowed run, exit `1` with `Denied`, exit `5` with `Suspended`, the approval
 `approved`, the authorised run, the bundle saved with its chain `intact` and

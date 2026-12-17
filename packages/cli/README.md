@@ -1,6 +1,20 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # `sayfirstd` — the operator surface
 
+**The operator surface of [SayFirst](https://github.com/fredaime/sayfirst-control-plane#readme): one command, `sayfirstd`, to look at
+a running daemon (`whoami`, and `status` with its integrity grade, its basis
+and its privacy provider), to list the plugins a configuration selects, and to
+replay the conformance scenarios against a server.**
+
+- **What it is.** A command-line tool that inspects and starts nothing.
+- **Who installs it.** The person who runs a daemon: on a host where only this
+  wheel is wanted, for instance to reach a daemon over a forwarded socket.
+- **Who should not.** Most people want `uv tool install sayfirst`, which
+  installs the client, the daemon and this command together, all at 0.4.0.
+- **Install.** `uv tool install sayfirstd==0.4.0`, which brings
+  `sayfirst-contract==0.4.0` and nothing else; the project is described in the
+  [root README](https://github.com/fredaime/sayfirst-control-plane#readme).
+
 This distribution is the command the operator of a daemon of this repository
 types. It inspects; it starts nothing.
 

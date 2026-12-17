@@ -170,10 +170,10 @@
       <li class="suspend">suspend</li>
       <li class="unasked">could not ask</li>
     </ul>
-<pre class="shell" role="region" tabindex="0" aria-label="Three commands"><span class="p">$ </span>uv tool install sayfirst-cli --with-executables-from sayfirst-control-plane --with-executables-from sayfirstd
+<pre class="shell" role="region" tabindex="0" aria-label="Three commands"><span class="p">$ </span>uv tool install sayfirst
 <span class="p">$ </span>sayfirst-daemon up --quickstart
 <span class="p">$ </span>sayfirst instrument run --pack subprocess --scope local -- python3 my_agent.py</pre>
-    <p class="who"><code>sayfirst</code> is the client's command, from sayfirst-cli; <code>sayfirst-daemon</code> is the control plane, from sayfirst-control-plane.</p>
+    <p class="who">One install, three commands: <code>sayfirst</code> is the client's command, from sayfirst-cli; <code>sayfirst-daemon</code> is the control plane, from sayfirst-control-plane; <code>sayfirstd</code> is the daemon's operator surface.</p>
     <div class="actions">
       <a class="button primary" href="https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md">Walk the quickstart</a>
       <a class="button secondary" href="https://github.com/fredaime/sayfirst-control-plane">Source on GitHub</a>
@@ -267,12 +267,13 @@
       <p class="intro">Three repositories, every distribution at 0.4.0 on the package index.</p>
       <ul class="where">
         <li><strong>sayfirst-control-plane</strong> <span class="what">The daemon, the contract, the boundary, the policy format, the evidence chain.</span> <a href="https://github.com/fredaime/sayfirst-control-plane">GitHub</a> · <a href="https://pypi.org/project/sayfirst-control-plane/">PyPI</a></li>
-        <li><strong>sayfirst-cli</strong> <span class="what">The <code>sayfirst</code> command: ask, trace, explain, evidence, approvals, instrument, packs.</span> <a href="https://github.com/fredaime/sayfirst-cli">GitHub</a> · <a href="https://pypi.org/project/sayfirst-cli/">PyPI</a></li>
+        <li><strong>sayfirst-cli</strong> <span class="what">The <code>sayfirst</code> command: ask, trace, explain, evidence, approvals, instrument, packs. Its distribution <code>sayfirst</code> installs the whole product.</span> <a href="https://github.com/fredaime/sayfirst-cli">GitHub</a> · <a href="https://pypi.org/project/sayfirst-cli/">PyPI (sayfirst-cli)</a> · <a href="https://pypi.org/project/sayfirst/">PyPI (sayfirst)</a></li>
         <li><strong>sayfirst-governed-agent-demo</strong> <span class="what">An agent governed end to end, four capabilities and four answers set in one policy file — the demonstrator, not a product.</span> <a href="https://github.com/fredaime/sayfirst-governed-agent-demo">GitHub</a></li>
       </ul>
       <ul class="read" aria-label="Documents">
         <li><a href="https://github.com/fredaime/sayfirst-cli/blob/main/QUICKSTART.md">Quickstart</a></li>
         <li><a href="https://github.com/fredaime/sayfirst-control-plane/blob/main/SECURITY.md">Security and the grades</a></li>
+        <li><a href="https://github.com/fredaime/sayfirst-control-plane#security-audited-in-the-open">The security audit of 0.3.3, and what 0.4.0 fixed</a></li>
         <li><a href="https://github.com/fredaime/sayfirst-control-plane/blob/main/CONSTITUTION.md">Constitution</a></li>
         <li><a href="https://github.com/fredaime/sayfirst-control-plane/blob/main/docs/deployment.md">Deployment</a></li>
         <li><a href="https://github.com/fredaime/sayfirst-control-plane/blob/main/docs/COMPARISON.md">Comparison</a></li>

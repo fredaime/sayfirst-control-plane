@@ -15,6 +15,12 @@ that this file does not announce under its own release fails the packaging test.
   distribution's README.
 - The recording under `docs/demo` is made again against 0.4.0, installed as
   `sayfirst==0.4.0`, and the site's caption names that release.
+- The READMEs and the site are revised to describe 0.4.0 as published: each
+  distribution's README opens with what it is, who installs it and who does
+  not, and an install line pinned to 0.4.0; the root README's audit badge
+  states counts only; the site installs the product with `uv tool install
+  sayfirst`; and entry 6 of `docs/exceptions.md` records the date and number of
+  its request for comments. Documentation only.
 
 ## 0.4.0
 

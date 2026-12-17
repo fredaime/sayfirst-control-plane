@@ -1,6 +1,21 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # `sayfirst` server conformance
 
+**The replayer of [SayFirst](https://github.com/fredaime/sayfirst-control-plane#readme): it runs the published conformance scenarios
+against a real control-plane server and says whether that server proves,
+fails or leaves them unknown.**
+
+- **What it is.** One command, `sayfirst-conformance`, and nothing else.
+- **Who installs it.** Whoever writes or deploys a server for the SayFirst
+  contract and has to show that it conforms, in a test environment or in CI.
+- **Who should not.** Someone who only wants to run SayFirst: the replay is for
+  servers, not for programs governed by one. They want `uv tool install
+  sayfirst`.
+- **Install.** `uv tool install sayfirst-conformance==0.4.0`, which brings
+  `sayfirst-contract==0.4.0` and nothing else. To try it once without
+  installing anything: `uvx --from sayfirst-conformance==0.4.0
+  sayfirst-conformance --help`. The project is described in the [root README](https://github.com/fredaime/sayfirst-control-plane#readme).
+
 This control-plane distribution exposes only the `sayfirst-conformance`
 command and depends only on the public contract distribution. It replays the
 authoritative server conformance scenarios:
