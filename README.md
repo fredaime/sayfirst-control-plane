@@ -196,7 +196,7 @@ Cyber Verification Program (CVP).**
 | **Result** | 38 findings, 3 of them high. |
 
 **What was done with it.** Release 0.4.0 is the first round of fixes. Six
-advisories are published:
+advisories are published, each with a CVE requested:
 
 | Advisory | What was wrong in 0.3.3 |
 |---|---|
@@ -453,7 +453,7 @@ ever offers a grade this version cannot obtain. Sign off every commit
 ## Status
 
 **0.4.0 is the current release**, and the first one after the security audit.
-0.3.0 (2026-09-23) was the first release on the package index;
+0.2.0 (2026-09-17) was the first public release;
 [`CHANGELOG.md`](CHANGELOG.md) says what each one carries. This repository was born empty on 2026-09-01 under the Apache
 License 2.0. Its first content is its constitution —
 [`CONSTITUTION.md`](CONSTITUTION.md) — which binds everything that arrived
