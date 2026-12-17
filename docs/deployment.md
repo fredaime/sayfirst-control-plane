@@ -113,8 +113,10 @@ same way:
 sayfirstd status --socket /run/sayfirst/daemon.sock --mode system --daemon-user sayfirst
 ```
 
-`sayfirstd` is this repository's one operator binary — the commands that inspect
-the daemon: `whoami`, `status`, `plugins list`, `conformance replay`. The
+`sayfirstd` is this repository's one operator binary: `whoami`, `status` and
+`plugins list` read the daemon and its configuration; `conformance replay` asks
+decisions, resolves approvals and runs the policy-change command it is given,
+so it is pointed at a test daemon, never at one in use. The
 account the daemon runs as is `sayfirst` here only as an example; it is a Unix
 account name and nothing reads it as a command.
 

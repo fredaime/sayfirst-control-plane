@@ -162,7 +162,7 @@ flowchart LR
   nowhere else, and it learns who is asking from the kernel's own peer
   credentials. There is no token to leak and no port to scan.
 - **An approval is one act, taken once.** A suspension waits for it until the
-  policy's own `review_deadline_seconds`. The allow it produces is the one
+  policy's own `review_deadline_seconds`, or 300 s when the rule names none. The allow it produces is the one
   execution that act authorised; a rejection stands until the wait's deadline,
   and every ask of that question until then is a deny that says why, and a
   restart forgets it. In this version a governed program can give that
@@ -362,8 +362,8 @@ Every distribution is on the index at 0.4.0: the client `sayfirst-cli` and
 surface (`sayfirstd`), the contract (`sayfirst-contract`), the boundary
 (`sayfirst-boundary`), the contract's fake (`sayfirst-contract-stub`), the
 two conformance kits (`sayfirst-conformance`, `sayfirst-testing`) and
-`sayfirst-daemon`, which holds the name of the daemon's command and installs
-the daemon. A checkout of this repository runs them too:
+`sayfirst-daemon`, which holds the name of the daemon's command and, under
+`pip`, installs the daemon. A checkout of this repository runs them too:
 `uv sync --frozen --all-packages && uv run --frozen sayfirst-daemon --help`.
 
 **Upgrading from 0.3.x.** Upgrade the daemon first: 0.4.0 serves contract
@@ -418,7 +418,7 @@ no fixes; the security fixes of 0.4.0 are in 0.4.0 only
   only read.
 - **`packages/daemon-name`** — `sayfirst-daemon`, the distribution: no module
   and no command, one pin on `sayfirst-control-plane`. It exists so that the
-  name of the daemon's command, handed to an installer, installs the daemon.
+  name of the daemon's command, handed to `pip`, installs the daemon.
 - **`packages/conformance`**, **`packages/contract-stub`**, **`packages/testing`**
   — the replay that proves a server, the scriptable fake that decides nothing,
   and the port suites an adapter passes to be a provider.
@@ -456,8 +456,8 @@ ever offers a grade this version cannot obtain. Sign off every commit
 ## Status
 
 **0.4.0 is the current release**, and the first one after the security audit.
-0.2.0 (2026-09-17) was the first public release (the daemon's distributions
-first reached the index with 0.3.0, on 2026-09-23);
+0.2.0 (2026-09-17) was the first public release (`sayfirst-control-plane`, `sayfirstd` and
+`sayfirst-testing` first reached the index with 0.3.0, on 2026-09-23);
 [`CHANGELOG.md`](CHANGELOG.md) says what each one carries. This repository was born empty on 2026-09-01 under the Apache
 License 2.0. Its first content is its constitution —
 [`CONSTITUTION.md`](CONSTITUTION.md) — which binds everything that arrived
