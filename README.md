@@ -16,7 +16,7 @@ from a policy file you can read.
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 [![Python versions](https://img.shields.io/pypi/pyversions/sayfirst-control-plane.svg)](https://pypi.org/project/sayfirst-control-plane/)
 <br/>
-[![Security audit of 0.3.3: 38 findings, 6 advisories](https://img.shields.io/badge/security%20audit-38%20findings%20%C2%B7%206%20advisories-2ea44f.svg)](#security-audited-in-the-open)
+[![Security audit of 0.3.3: 38 findings, 6 advisories published](https://img.shields.io/badge/audit%20of%200.3.3-38%20findings%20%C2%B7%206%20advisories-0366d6.svg)](#security-audited-in-the-open)
 
 [Quickstart](#quickstart) ·
 [How it works](#how-it-works) ·
@@ -49,11 +49,11 @@ it where a person can see it.
 | | |
 |---|---|
 | **A policy, not a prompt** | The rules live in one TOML file a person can read and diff. Change one word, `allow` to `deny`, and the next question gets the new answer. Nothing restarts. |
-| **A person, when it matters** | A `suspend` rule parks the request until someone approves or rejects it, once, before a deadline the policy sets. That holds for a program that behaves as asked: in this version a governed program can approve its own wait. |
+| **A person, when it matters** | A `suspend` rule parks the request until someone approves or rejects it, once, before a deadline the policy sets (300 s when the rule names none). That holds for a program that behaves as asked: in this version a governed program can approve its own wait. |
 | **A record, afterwards** | Every decision is kept, with a hash-chained record beside it that can be exported and checked offline for consistency. |
 | **Local by design** | One daemon, one Unix socket. No cloud account, no token, no open port, and no third-party runtime dependency. The kernel says who is asking. |
 | **Closed when in doubt** | When the control plane cannot be asked, a governed effect does not happen, and that is reported as « could not ask »: never as a denial, never as an allow. |
-| **Audited in the open** | An adversarial security audit of 0.3.3: its first fixes and six advisories are published, and its three high findings are stated as limits. See [Security](#security-audited-in-the-open). |
+| **Audited in the open** | An adversarial security audit of 0.3.3: its first fixes and six advisories are published, and the three findings it rated high are stated as limits. See [Security](#security-audited-in-the-open). |
 
 ## Quickstart
 
@@ -185,15 +185,16 @@ SayFirst was attacked on purpose. What the six advisories fixed is named here,
 and so are the three most serious limits that are not fixed.
 
 **In December 2026 the maintainer ran an adversarial security audit of release
-0.3.3 with Claude Mythos 5.2, a model of Anthropic's, used under Anthropic's
-Cyber Verification Program (CVP).**
+0.3.3 with Claude Mythos 5.2, a model of Anthropic's, used with the access
+Anthropic's Cyber Verification Program (CVP) grants to verified security
+practitioners.**
 
 | | |
 |---|---|
 | **Scope** | Both repositories and the ten packages of 0.3.3 as published on PyPI, on seven axes: the daemon process and identity, the request surface, decision semantics, evidence, instrumentation, the clients and the human approval path, and the supply chain. |
 | **Adversary** | The one the audit took: a governed program that is hostile or has been manipulated — an agent hit by a prompt injection — and that still calls the boundary. |
 | **Method** | Read-only, in a sandbox. Every finding is anchored in the code, and the serious ones were reproduced against real daemons, in per-user mode and, for several, in system mode with separate accounts. |
-| **Result** | 38 findings, 3 of them high. |
+| **Result** | 38 findings, 3 of them rated high by the audit. |
 
 **What was done with it.** Release 0.4.0 is the first round of fixes. Six
 advisories are published, each with a CVE requested:
@@ -213,7 +214,7 @@ advisories are published, each with a CVE requested:
   were refused more than once before they were accepted. Every arbitration was
   the maintainer's decision, and each fix ships with its regression tests.
   [`CHANGELOG.md`](CHANGELOG.md) names every change.
-- **The three high findings are not fixed yet, and they are not hidden.** They
+- **The three findings the audit rated high are not fixed yet, and they are not hidden.** They
   are limits of the design in this version: a governed program can approve its
   own suspension, a hostile program can forge the verdict of `instrument
   verify`, and a fabricated evidence bundle can pass the offline check.
@@ -235,8 +236,8 @@ advisories are published, each with a CVE requested:
   [GitHub's private vulnerability reporting](https://github.com/fredaime/sayfirst-control-plane/security/advisories/new),
   never in a public issue. [`SECURITY.md`](SECURITY.md) says what counts.
 
-The audit is the maintainer's own work. Anthropic has not reviewed, certified
-or endorsed SayFirst. An audit lowers risk; it does not prove that no
+The audit is the maintainer's own work. Anthropic has not reviewed, certified,
+endorsed or sponsored SayFirst, and the project is not affiliated with Anthropic. An audit lowers risk; it does not prove that no
 vulnerability is left.
 
 ## Know the limits
@@ -307,7 +308,8 @@ client is a repository of its own (see [Architecture](#architecture)).
 - **Three outcomes, closed** (article 1), with exit codes a shell can branch on:
   `0` allow, `1` deny, `5` suspend, `3` refused, `4` could not ask.
 - **A person's approval with a deadline** — `approvals show`, `approvals
-  approve`, `approvals reject`. The deadline comes from the policy file.
+  approve`, `approvals reject`. The deadline comes from the policy file, or is
+  300 s when the rule names none.
 - **Evidence you can read and hand over** — `trace` follows one decision into
   the chain, `explain` gives the daemon's own reason and policy version,
   `evidence export` writes a bundle, and `evidence exports DIRECTORY` re-checks
@@ -412,7 +414,8 @@ no fixes; the security fixes of 0.4.0 are in 0.4.0 only
 - **`packages/boundary`** — the in-process boundary and the grant. It holds no
   policy and decides nothing.
 - **`packages/cli`** — `sayfirstd`, the operator surface: `plugins`, `whoami`,
-  `status`, `conformance`. It inspects; it starts nothing.
+  `status`, `conformance`. It starts no daemon; all but `conformance replay`
+  only read.
 - **`packages/daemon-name`** — `sayfirst-daemon`, the distribution: no module
   and no command, one pin on `sayfirst-control-plane`. It exists so that the
   name of the daemon's command, handed to an installer, installs the daemon.
@@ -453,7 +456,8 @@ ever offers a grade this version cannot obtain. Sign off every commit
 ## Status
 
 **0.4.0 is the current release**, and the first one after the security audit.
-0.2.0 (2026-09-17) was the first public release;
+0.2.0 (2026-09-17) was the first public release (the daemon's distributions
+first reached the index with 0.3.0, on 2026-09-23);
 [`CHANGELOG.md`](CHANGELOG.md) says what each one carries. This repository was born empty on 2026-09-01 under the Apache
 License 2.0. Its first content is its constitution —
 [`CONSTITUTION.md`](CONSTITUTION.md) — which binds everything that arrived

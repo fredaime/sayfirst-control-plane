@@ -9,7 +9,7 @@ waits for an approval — which a governed program can give itself in every
 deployment this version provides — and every decision is kept in the decision
 store, with a hash-chained record beside it that an offline check finds
 consistent with itself — not authentic, not complete: in this version the
-removal of a chain's last entries is not detected. No cloud account, no token, no port. Its command line is
+removal of a chain's last entries is not detected. No cloud account, no token, no port. The client that asks it is
 [`sayfirst-cli`](https://github.com/fredaime/sayfirst-cli).
 
 [![PyPI - sayfirst-control-plane](https://img.shields.io/pypi/v/sayfirst-control-plane.svg?label=PyPI%20sayfirst-control-plane)](https://pypi.org/project/sayfirst-control-plane/)
@@ -57,7 +57,7 @@ removal of a chain's last entries is not detected. No cloud account, no token, n
   shows the rest of the flow, and what this version does not protect against.
 
 The rest of this page is the reference for the people who deploy the daemon or
-write for it. The sections that follow are in this order: how the daemon is
+write for it. The main sections are, in order: how the daemon is
 composed, the plugin interfaces and their window, approvals and bounded waiting,
 what bootstrap records, system mode, the status surface, writing a provider,
 evidence and the integrity grade, and policy authority and grants.

@@ -10,7 +10,7 @@ that this file does not announce under its own release fails the packaging test.
 
 - The repository's README is reorganised. The quickstart comes first, with
   `uv tool install sayfirst` as the install. A new section states the security
-  audit of 0.3.3, what 0.4.0 fixed and what remains open, and the limits are
+  audit of 0.3.3, what 0.4.0 fixed and its three most serious open limits, and the limits are
   gathered in one section. It no longer opens with the same summary as the
   distribution's README.
 - The recording under `docs/demo` is made again against 0.4.0, installed as

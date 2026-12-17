@@ -6,7 +6,10 @@ a running daemon (`whoami`, and `status` with its integrity grade, its basis
 and its privacy provider), to list the plugins a configuration selects, and to
 replay the conformance scenarios against a server.**
 
-- **What it is.** A command-line tool that inspects and starts nothing.
+- **What it is.** A command-line tool that starts no daemon. `whoami`, `status`
+  and `plugins list` only read; `conformance replay` asks decisions and resolves
+  approvals on the server it is pointed at, and runs the policy-change command
+  it is given, so point it at a test daemon, never at one in use.
 - **Who installs it.** The person who runs a daemon: on a host where only this
   wheel is wanted, for instance to reach a daemon over a forwarded socket.
 - **Who should not.** Most people want `uv tool install sayfirst`, which
@@ -16,7 +19,7 @@ replay the conformance scenarios against a server.**
   [root README](https://github.com/fredaime/sayfirst-control-plane#readme).
 
 This distribution is the command the operator of a daemon of this repository
-types. It inspects; it starts nothing.
+types. It starts no daemon; all but `conformance replay` only read.
 
 ```console
 sayfirstd plugins list --config /etc/sayfirst/plugins.toml

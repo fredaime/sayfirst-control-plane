@@ -2,7 +2,7 @@
 # `sayfirst-daemon`
 
 **A name, held for [SayFirst](https://github.com/fredaime/sayfirst-control-plane#readme): the command of the control plane's daemon
-is `sayfirst-daemon`, and this distribution makes installing that name install
+is `sayfirst-daemon`, and this distribution makes `pip install sayfirst-daemon` install
 the daemon.**
 
 - **What it is.** An empty distribution with one dependency,
