@@ -34,7 +34,7 @@ Documentation = "https://github.com/fredaime/sayfirst-control-plane/blob/main/pa
 Changelog = "https://github.com/fredaime/sayfirst-control-plane/blob/main/CHANGELOG.md"
 
 [build-system]
-requires = ["hatchling==1.32.0"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.uv.sources]
