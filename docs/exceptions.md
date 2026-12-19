@@ -269,3 +269,40 @@ the project's issue tracker,
 <https://github.com/fredaime/sayfirst-control-plane/issues/28>, and stays open
 until 2026-12-31, fourteen days. The entry is not closed: it closes when that
 request closes.
+
+## 7 — The project's open-source repositories and distributions are published before the marks are filed
+
+**Opened.** 2026-12-19, by the lead.
+
+**Article relaxed.** Article 0: "Nothing may be published under it — no
+package on an index, no public repository, no announcement — until the marks
+are filed." The first line of `docs/publication-checklist.md`, "File the marks
+for the name", is not ticked.
+
+**Named surface.** The project's open-source work under the Apache License 2.0,
+and nothing else: its public repositories, the distributions they declare on
+the package index, and announcements of them, the project's website included.
+This records publications already made — the three public repositories and the
+distributions published since release 0.3.3 on 2026-10-01 — as well as later
+ones of the same kind. No private product, service or organisation is covered,
+and no use of the name other than as the name of these open-source repositories
+and distributions.
+
+**Stated reason.** the name is already public on the package index and on the
+hosting platform; holding announcements back until the filing withholds from
+readers the published audit and the limits each release states, and adds no
+protection to a name that is already in public use.
+
+**Compensating evidence.** No page, package or post of the project claims a
+filed or registered mark: `TRADEMARKS.md` applies its rules to the name "once
+filed", and no ™ or ® sign is used. Only the maintainers publish under the name
+on public indexes (`TRADEMARKS.md`). The checklist line stays unticked, so the
+missing filing remains visible to every reader of the checklist until it is
+done.
+
+**Restoration condition.** The exception ends when the marks are filed for the
+name: the checklist line is ticked with the filing's date and reference, and
+this entry is closed in the same change, by the mechanism the introduction of
+this register describes. If the marks cannot be filed for the name, the
+exception has no way back and is an amendment of article 0 under article 16,
+never an indefinite waiver.
