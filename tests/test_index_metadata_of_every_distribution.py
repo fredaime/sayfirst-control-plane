@@ -42,12 +42,13 @@ import pytest
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
-#: The identity every commit of this repository is signed off under, and the
+#: The identity every commit of this repository is signed off under from
+#: 2026-12-19 on, and the
 #: one the index shows as the author (article 15's sign-off, article 16's
 #: maintainer-led project). A display name for the index is a decision the
 #: publication checklist carries as an act of the operator; what this guard
 #: holds is that the eight distributions agree, whatever it is.
-AUTHORS = [{"name": "fredaime", "email": "frederic.aime@gmail.com"}]
+AUTHORS = [{"name": "fredaime", "email": "contact@fredaime.com"}]
 
 #: The development status these distributions claim, one spelling of it.
 DEVELOPMENT_STATUS = "Development Status :: 4 - Beta"

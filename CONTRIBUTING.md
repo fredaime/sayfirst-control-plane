@@ -19,9 +19,10 @@ the rules below.
 
 ## Documents the repository owns
 
-Seven documents state the rules of the whole repository, not of any part of it:
+Eight documents state the rules of the whole repository, not of any part of it:
 [`CONSTITUTION.md`](CONSTITUTION.md), [`GOVERNANCE.md`](GOVERNANCE.md),
-[`SECURITY.md`](SECURITY.md), this file, [`TRADEMARKS.md`](TRADEMARKS.md),
+[`SECURITY.md`](SECURITY.md), this file, [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md),
+[`TRADEMARKS.md`](TRADEMARKS.md),
 [`README.md`](README.md) and `NOTICE`. They belong to the repository. A change
 that implements a block of the walking skeleton does not edit them: it records
 in its report what such a document must say, and leaves the writing to a

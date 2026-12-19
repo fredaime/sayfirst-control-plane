@@ -8,6 +8,13 @@ that this file does not announce under its own release fails the packaging test.
 
 ## Unreleased
 
+- `CODE_OF_CONDUCT.md` adopts the Contributor Covenant 2.1 by reference
+  (held by `tests/test_code_of_conduct_adopts_by_reference.py`), with
+  reports to contact@fredaime.com. The project's contact address is
+  contact@fredaime.com everywhere: the `authors` of every distribution, the
+  publication checklist, and the site, whose enterprise-support line is
+  removed. Releases up to 0.4.0 keep the address they were published with.
+
 - The repository's README is reorganised. The quickstart comes first, with
   `uv tool install sayfirst` as the install. A new section states the security
   audit of 0.3.3, what 0.4.0 fixed and its three most serious open limits, and the limits are
