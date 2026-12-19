@@ -8,6 +8,11 @@ that this file does not announce under its own release fails the packaging test.
 
 ## Unreleased
 
+- Entry 7 of `docs/exceptions.md` records that the project's open-source
+  repositories and distributions are published, and announced, before the
+  marks are filed, which article 0 forbids; it names that surface only and
+  ends when the marks are filed. Documentation only.
+
 - The repository's README is reorganised. The quickstart comes first, with
   `uv tool install sayfirst` as the install. A new section states the security
   audit of 0.3.3, what 0.4.0 fixed and its three most serious open limits, and the limits are
