@@ -15,7 +15,7 @@ requires-python = ">=3.12,<3.15"
 dependencies = ["sayfirst-control-plane==0.4.0"]
 license = "Apache-2.0"
 
-authors = [{ name = "fredaime", email = "frederic.aime@gmail.com" }]
+authors = [{ name = "fredaime", email = "contact@fredaime.com" }]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",

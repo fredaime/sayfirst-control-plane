@@ -62,8 +62,9 @@ the hosting platform.
   push. Enable the reporting setting with that push, and let the private address in `SECURITY.md`
   leave in the same change.
 - [ ] **Change the display name before the tag if wanted.** The author recorded in every project
-  file here is `fredaime <frederic.aime@gmail.com>`, which is the identity every commit is signed
-  off under. A different display name for the index is a change to the `authors` table of every
+  file here is `fredaime <contact@fredaime.com>`, which is the identity every commit is signed
+  off under from 2026-12-19 on; releases up to 0.4.0 were published under an earlier address,
+  which the index keeps for them. A different display name for the index is a change to the `authors` table of every
   project file and to the `AUTHORS` constant of
   `tests/test_index_metadata_of_every_distribution.py`, which is asserted equal to every one of
   those tables, in one commit, before the tag.
