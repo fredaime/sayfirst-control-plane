@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Bug report
+description: Something SayFirst does differs from what its documentation says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. **A vulnerability is never reported here**: use
+        Security → Report a vulnerability on this repository, as `SECURITY.md` says.
+
+        A change to a public contract, a plugin interface or the constitution is not a bug:
+        it starts as an issue titled `RFC: …` (see `GOVERNANCE.md`).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The version you run, for instance as `uv tool list` shows it.
+      placeholder: sayfirst 0.4.0
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `sayfirstd status`
+      description: It names the grade the daemon runs at and the privacy provider in use. Remove anything private first.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands you ran and, if a policy is involved, the smallest policy that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and where it is documented
+      description: A link to the README, a document under `docs/` or an article of `CONSTITUTION.md` helps most.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: The answer you got (allow, deny, suspend, or an error), with its output.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and Python version
+      placeholder: Ubuntu 24.04, Python 3.12

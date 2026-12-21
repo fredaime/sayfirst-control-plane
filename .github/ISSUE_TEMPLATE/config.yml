@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Blank issues stay open: a request for comments is an issue titled "RFC: …" (GOVERNANCE.md).
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/fredaime/sayfirst-control-plane/security/advisories/new
+    about: Never in a public issue. Only the repository's administrators and security managers see the report (SECURITY.md).
+  - name: Discussions
+    url: https://github.com/fredaime/sayfirst-control-plane/discussions
+    about: Open questions, ideas and uses of SayFirst.
