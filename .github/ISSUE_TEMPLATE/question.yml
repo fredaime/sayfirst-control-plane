@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Question
+description: Ask how SayFirst works or how to use it.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open questions and ideas are also welcome in this repository's Discussions.
+        **A vulnerability is never reported here**: use Security → Report a vulnerability,
+        as `SECURITY.md` says.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: read
+    attributes:
+      label: What you have read or tried
+      description: The pages of the documentation you checked and, if you ran something, what it answered.
+  - type: input
+    id: version
+    attributes:
+      label: Version, if it matters
+      placeholder: sayfirst 0.4.0
