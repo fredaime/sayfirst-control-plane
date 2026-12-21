@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Citation metadata (Citation File Format 1.2.0). Version and date follow the latest release on
+# the index: update both in the change that prepares the next release.
+cff-version: 1.2.0
+message: "If you use SayFirst in research, please cite it with the metadata below."
+type: software
+title: "SayFirst: open-source runtime governance for AI agents"
+abstract: >-
+  A local control plane that AI agents and programs ask before an effect: allow, deny or
+  suspend from a policy a person reads, with evidence anyone can verify offline.
+authors:
+  - given-names: "Frédéric"
+    family-names: "Aime"
+    alias: "fredaime"
+repository-code: "https://github.com/fredaime/sayfirst-control-plane"
+url: "https://github.com/fredaime/sayfirst-control-plane"
+license: Apache-2.0
+version: "0.4.0"
+date-released: "2026-12-16"
+keywords:
+  - runtime governance
+  - AI agents
+  - control plane
+  - policy engine
+  - human-in-the-loop
+  - audit log
