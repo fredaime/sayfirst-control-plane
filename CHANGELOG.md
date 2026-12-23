@@ -21,6 +21,10 @@ that this file does not announce under its own release fails the packaging test.
   states counts only; the site installs the product with `uv tool install
   sayfirst`; and entry 6 of `docs/exceptions.md` records the date and number of
   its request for comments. Documentation only.
+- `docs/COMPARISON.md` is read again on 2026-12-23: the cells whose source had
+  changed since 2026-11-07 are rewritten from the source as it stands, and a row
+  is added for Kontext, read from its README and its agent support matrix only.
+  Documentation only.
 
 ## 0.4.0
 
