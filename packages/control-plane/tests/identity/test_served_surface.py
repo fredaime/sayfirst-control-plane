@@ -754,6 +754,45 @@ def test_a_defect_leaves_the_connection_answering_rather_than_silent(  # type: i
     assert closed
 
 
+def _missing_schema(*_: object, **__: object) -> None:
+    raise FileNotFoundError(2, "No such file or directory", "decision-ask-request.schema.json")
+
+
+def test_status_refuses_when_the_request_schemas_it_needs_are_gone(  # type: ignore[no-untyped-def]
+    make_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #7: a daemon whose installed files are gone must not report healthy.
+
+    Status answers from modules already in memory, so without asking whether
+    the published request schemas it reads on every ask are still there it
+    reports a healthy daemon whose every ask fails.
+    """
+    from sayfirst_control_plane.domain import published_schema
+
+    monkeypatch.setattr(published_schema, "domain_schema", _missing_schema)
+    session = make_session(credential=_credential(), directory=alice_directory())
+    status, document = session.request("GET", "/status")
+    assert status == 500, document
+    assert document["code"] == "internal", document
+    assert document["contract_generation"] == CONTRACT_GENERATION, document
+    assert "daemon's own installed files are gone or unreadable" in document["message"]
+    assert "must be restarted" in document["message"]
+
+
+def test_an_oserror_raised_by_a_handler_is_answered_internal_not_a_bare_eof(  # type: ignore[no-untyped-def]
+    make_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule P1 holds for OSError too: it is not proof the connection itself failed."""
+    session = make_session(credential=_credential(), directory=alice_directory())
+    monkeypatch.setattr(http_surface, "whoami", _missing_schema)
+    answered, closed = _raw(session, b"GET /whoami HTTP/1.1\r\nHost: x\r\n\r\n")
+    assert answered, "the caller read a bare EOF for an OSError raised in a handler"
+    status, _, document = _answer_of(answered)
+    assert status == 500, document
+    assert document["code"] == "internal", document
+    assert closed
+
+
 def test_a_defect_before_the_first_request_is_answered_and_not_a_bare_eof(  # type: ignore[no-untyped-def]
     make_session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

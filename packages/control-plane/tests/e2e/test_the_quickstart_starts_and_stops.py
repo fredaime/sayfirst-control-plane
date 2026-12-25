@@ -15,8 +15,10 @@ or send a signal to a process it cannot prove it started.
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -68,7 +70,8 @@ class _Home:
         except Exception:
             return None
         with closing(connection):
-            assert isinstance(connection.read_status(), Answered)
+            if not isinstance(connection.read_status(), Answered):
+                return None
             return connection.server_credential.pid
 
     def recorded_pid(self) -> int | None:
@@ -127,6 +130,62 @@ def test_up_says_ready_only_about_a_daemon_that_answers(home: _Home) -> None:
     # quickstart does not get to say anything better than that (article 7).
     assert any(line.startswith("integrity grade: observability (") for line in said), said
     assert home.answering_pid() == _pid_said(result) == home.recorded_pid()
+
+
+def test_a_daemon_whose_installed_files_are_gone_is_neither_healthy_nor_adopted(
+    home: _Home, tmp_path: Path
+) -> None:
+    """Issue #7: a daemon left over in a removed tool environment fails closed.
+
+    The daemon keeps its Python modules in memory, but the published request
+    schemas are read from the installed contract package when a request is
+    validated. This runs the daemon from a copy of that package, moves the copy
+    aside, and asserts that status, `up` and an ask all report the missing files
+    instead of calling the daemon healthy or closing the connection with no
+    answer.
+    """
+    removable = tmp_path / "removable"
+    removable.mkdir()
+    source = next(path for path in SOURCES if (path / "sayfirst_contract").is_dir())
+    package = removable / "sayfirst_contract"
+    shutil.copytree(source / "sayfirst_contract", package)
+    home.environment["PYTHONPATH"] = os.pathsep.join(
+        [str(removable), home.environment.get("PYTHONPATH", "")]
+    )
+    started = home.run("up", "--quickstart")
+    assert started.returncode == 0, started.stderr
+    pid = _pid_said(started)
+    home.started.add(pid)  # type: ignore[attr-defined]
+    shutil.move(str(package), str(removable / "sayfirst_contract.removed"))
+
+    from sayfirst_contract.binding.http_unix_socket.client import SocketClient
+    from sayfirst_contract.client import CouldNotAsk
+    from sayfirst_contract.decisions import DecisionAsk
+    from sayfirst_contract.problems import ProblemCode
+    from sayfirst_contract.transport.cli import EXIT_COULD_NOT_ASK
+    from sayfirst_contract.transport.cli import main as status_main
+
+    out, err = io.StringIO(), io.StringIO()
+    code = status_main(["status", "--socket", str(home.address)], out=out, err=err)
+    assert code == EXIT_COULD_NOT_ASK, (out.getvalue(), err.getvalue())
+    said = out.getvalue() + err.getvalue()
+    assert "daemon's own installed files are gone or unreadable" in said
+    assert "must be restarted" in said
+    assert "evidence emission: delivering" not in said
+
+    up = home.run("up", "--quickstart")
+    assert up.returncode == 1, (up.stdout, up.stderr)
+    assert "already running" not in up.stdout
+    assert "daemon's own installed files are gone or unreadable" in up.stderr
+    assert "must be restarted" in up.stderr
+
+    asked = SocketClient(home.address, expected_uid=os.geteuid(), timeout=10.0).ask_decision(
+        DecisionAsk(capability="process.spawn")
+    )
+    assert isinstance(asked, CouldNotAsk), asked
+    assert asked.problem.code is ProblemCode.INTERNAL, asked.problem
+    assert "daemon's own installed files are gone or unreadable" in asked.problem.message
+    assert "must be restarted" in asked.problem.message
 
 
 def test_up_writes_private_files_a_person_can_read(home: _Home) -> None:
