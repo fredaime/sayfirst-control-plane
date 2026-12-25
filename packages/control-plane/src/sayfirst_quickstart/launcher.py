@@ -63,6 +63,7 @@ from pathlib import Path
 from typing import Final, Literal, TextIO
 
 from sayfirst_contract.client import Answered
+from sayfirst_contract.problems import Problem
 from sayfirst_contract.transport.cli import render_status
 from sayfirst_contract.transport.socket_client import (
     ProfileMisuse,
@@ -586,10 +587,16 @@ PROBE_SECONDS: Final[float] = 5.0
 
 @dataclass(frozen=True)
 class Listener:
-    """A daemon that ANSWERED at an address: who the kernel says it is, and what it said."""
+    """A daemon that ANSWERED at an address: who the kernel says it is, and what it said.
+
+    A status answer carries the status document; a refusal published by the
+    daemon carries the problem and no status, so `up` can repeat why it is not
+    healthy without adopting it. `problem` is `None` whenever `status` is set.
+    """
 
     pid: int | None
-    status: Mapping[str, object]
+    status: Mapping[str, object] | None
+    problem: Problem | None = None
 
 
 def _probe_socket() -> socket.socket:
@@ -605,9 +612,11 @@ def answering(address: str) -> Listener | None:
     `None` is every way of not getting an answer: nobody there, somebody there
     who is not this account's daemon (the transport refuses it before a byte is
     sent, article 6), a reply that does not read, or a listener that accepts the
-    connection and then does not answer within `PROBE_SECONDS`. « Ready » is only
-    ever said about a `Listener`, so it is only ever said about a daemon that
-    answered.
+    connection and then does not answer within `PROBE_SECONDS`. A refusal the
+    daemon published is an answer, returned with its problem and no status: it
+    is never adopted as « already running » and never read as « ready ». « Ready »
+    is only ever said about a `Listener` with a status document, so it is only
+    ever said about a daemon that answered with one.
     """
     try:
         connection = connect(SocketProfile(address), socket_factory=_probe_socket)
@@ -616,9 +625,11 @@ def answering(address: str) -> Listener | None:
     with contextlib.closing(connection):
         try:
             status = connection.read_status()
-            if not isinstance(status, Answered):
-                return None
-            return Listener(connection.server_credential.pid, status.value.to_document())
+            if isinstance(status, Answered):
+                return Listener(connection.server_credential.pid, status.value.to_document())
+            if status.problem.control_plane_answered:
+                return Listener(connection.server_credential.pid, None, status.problem)
+            return None
         except Exception:
             return None
 
@@ -824,6 +835,8 @@ def up(
             and identity == "ours"
             and listener is not None
             and listener.pid == record.pid
+            and listener.status is not None
+            and listener.problem is None
         ):
             # Answering at the address it was started on, with our id, begun at
             # the recorded instant: proved to be the very daemon this command
@@ -834,16 +847,25 @@ def up(
             return 0
         if record is not None and identity == "ours":
             # The process an earlier `up` started is still there — begun when the
-            # record says, and not a zombie — and it is not the one answering.
-            # Starting another would write over the only record of it, and `down`
-            # could then never stop it; so nothing is started and the record is
-            # left as it is.
-            print(
-                f"quickstart: the daemon this command started earlier (pid {record.pid}) is "
-                f"still running and is not answering at {record.socket}. Nothing was started. "
-                f"`sayfirst-daemon down` stops it; its log is {names.log}",
-                file=err,
-            )
+            # record says, and not a zombie — and it is not the one answering
+            # with its status. Starting another would write over the only record
+            # of it, and `down` could then never stop it; so nothing is started
+            # and the record is left as it is.
+            if listener is not None and listener.pid == record.pid and listener.problem is not None:
+                print(
+                    f"quickstart: the daemon this command started earlier (pid {record.pid}) is "
+                    f"still running and refused to report its status: "
+                    f"{listener.problem.message}. Nothing was started. "
+                    f"`sayfirst-daemon down` stops it; its log is {names.log}",
+                    file=err,
+                )
+            else:
+                print(
+                    f"quickstart: the daemon this command started earlier (pid {record.pid}) is "
+                    f"still running and is not answering at {record.socket}. Nothing was started. "
+                    f"`sayfirst-daemon down` stops it; its log is {names.log}",
+                    file=err,
+                )
             return EXIT_NOT_DONE
 
         log = os.open(names.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
@@ -917,9 +939,14 @@ def up(
                 )
             return status if status > 0 else EXIT_NOT_DONE
         listener = answering(settings.socket_path)
-        if listener is not None and (
-            listener.pid == child.pid
-            or (listener.pid is None and "serving " in _said_since(names, said_before))
+        if (
+            listener is not None
+            and listener.status is not None
+            and listener.problem is None
+            and (
+                listener.pid == child.pid
+                or (listener.pid is None and "serving " in _said_since(names, said_before))
+            )
         ):
             break
         if time.monotonic() > deadline:
@@ -985,6 +1012,7 @@ def _report(
     socket_path = started_on.socket if started_on is not None else settings.socket_path
     policy = (started_on.policy if started_on is not None else None) or settings.policy_path
     evidence = (started_on.evidence if started_on is not None else None) or settings.evidence_root
+    assert listener.status is not None
     print(f"SayFirst Control Plane {state}", file=out)
     print(f"mode: {settings.mode}", file=out)
     print(f"socket: {socket_path}", file=out)

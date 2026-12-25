@@ -629,6 +629,14 @@ configuration once — and for each of the three that `daemon.toml` now names
 differently, a `note:` line says so and that the running daemon keeps the one
 above until it is started again (`sayfirst-daemon down`, then `up`).
 
+A daemon whose installed files are gone — after the tool environment that
+installed it was removed, for example — refuses `status` with `internal` and
+says it must be restarted, rather than reporting the healthy status whose every
+ask would fail; `sayfirstd status` reports that as « could not ask » and exits
+`4`. `up` does not adopt it: when the recorded daemon answers with that refusal,
+`up` repeats the refusal, starts nothing and exits `1`, naming the `down` that
+stops it.
+
 A daemon started by hand with `serve` is neither adopted by `up` (which reports
 the daemon's own `socket_in_use`) nor stopped by `down` (which says it did not
 start it, and exits 1). Nothing is ever looked up by process name, and `down`

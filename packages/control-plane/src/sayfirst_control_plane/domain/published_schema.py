@@ -406,6 +406,30 @@ def is_published_integer(value: object) -> bool:
     return _matches_type("integer", value)
 
 
+_REQUEST_SCHEMAS: Final[tuple[str, ...]] = (
+    "decision-ask-request",
+    "approval-resolve-request",
+)
+
+
+def request_schema_problem() -> str | None:
+    """Why the request schemas this daemon reads are unavailable, or `None`.
+
+    The ask and resolution routes read the published request schema on every
+    request, and the first request of a generation also reads its member list.
+    A daemon whose installed package was removed still has its Python modules
+    in memory, while those files are gone; `/status` asks here before claiming
+    that it can answer.
+    """
+    try:
+        for generation in (current_generation(), *sorted(FROZEN_GENERATIONS)):
+            for name in _REQUEST_SCHEMAS:
+                _audit(domain_schema(name, generation), name, generation)
+    except (OSError, ValueError, KeyError, UnheldSchemaKeyword, RecursionError) as error:
+        return f"{type(error).__name__}: {error}"
+    return None
+
+
 def refused_by(
     document: Mapping[str, object], schema_name: str, generation: int | None = None
 ) -> str | None:
@@ -424,6 +448,6 @@ def refused_by(
 #: published schema this checker cannot hold stops the daemon from starting
 #: rather than passing one request through unchecked.
 for _generation in (current_generation(), *sorted(FROZEN_GENERATIONS)):
-    for _name in ("decision-ask-request", "approval-resolve-request"):
+    for _name in _REQUEST_SCHEMAS:
         _audit(domain_schema(_name, _generation), _name, _generation)
 del _generation, _name

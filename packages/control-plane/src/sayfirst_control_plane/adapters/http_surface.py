@@ -63,7 +63,7 @@ from ..domain.evidence_chain import Principal as ChainPrincipal
 from ..domain.integrity_grade import CallerAccess
 from ..domain.policy import DecisionQuestion
 from ..domain.policy import Principal as PolicyPrincipal
-from ..domain.published_schema import is_published_integer, refused_by
+from ..domain.published_schema import is_published_integer, refused_by, request_schema_problem
 from .api.approval_routes import READ_REFUSALS, RESOLVE_REFUSALS
 
 _EVIDENCE_REFUSALS: Final[tuple[type[Exception], ...]] = (
@@ -375,6 +375,14 @@ def _problem(code: str, message: str, generation: int = CONTRACT_GENERATION) -> 
     """
     published = ProblemCode(code)
     return Problem(published, message, problem_retryable(published), generation)
+
+
+def _daemon_files_gone(detail: str) -> str:
+    """The refusal for a daemon whose installed files are no longer readable."""
+    return (
+        "the daemon's own installed files are gone or unreadable "
+        f"({detail}); it must be restarted: stop it and start it again"
+    )
 
 
 def _effect_decision(decision: Any, position: Any) -> EffectDecision:
@@ -847,6 +855,14 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _answer_status(self) -> None:
         """This daemon's own status, answered from what it actually composed."""
         assert self.identity is not None
+        # `/status` declares no generation and answers in the current one; a
+        # refusal here is in the same generation as its result, so a client of
+        # this generation can read why it is not healthy.
+        self._request_generation = CONTRACT_GENERATION
+        problem = request_schema_problem()
+        if problem is not None:
+            self._send_problem("internal", _daemon_files_gone(problem))
+            return
         if self.identity.principal is None:
             # The status result names a principal, and this connection has
             # none resolved. `read_status` publishes this problem at 503
@@ -1126,13 +1142,22 @@ class RequestHandler(BaseHTTPRequestHandler):
         to its chain.
         """
         generation = self._request_generation
-        unknown = sorted(set(document) - _members(schema, generation))
+        try:
+            known = _members(schema, generation)
+        except OSError as error:
+            self._send_problem("internal", _daemon_files_gone(f"{type(error).__name__}: {error}"))
+            return False
+        unknown = sorted(set(document) - known)
         if unknown:
             self._send_problem(
                 "member_unknown", f"{printable_member(unknown[0])} is not a request member"
             )
             return False
-        complaint = refused_by(document, schema, generation)
+        try:
+            complaint = refused_by(document, schema, generation)
+        except OSError as error:
+            self._send_problem("internal", _daemon_files_gone(f"{type(error).__name__}: {error}"))
+            return False
         if complaint is not None:
             self._send_problem("request_malformed", complaint)
             return False
@@ -1377,7 +1402,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._request_read_whole = False
         try:
             super().handle_one_request()
-        except OSError:
+        except (ConnectionError, TimeoutError):
             # The connection itself failed, so there is nobody left to answer
             # and nothing to claim about it here.
             raise
